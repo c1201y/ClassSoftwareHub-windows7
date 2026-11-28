@@ -152,10 +152,31 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
         /// <summary>
         /// 底色是老师自己配色，深浅都可能：底色偏暗时把主题切到暗色，免得深底深字看不清。
         /// </summary>
+        /// <summary>
+        /// 嵌在 CSH 主界面里（课件库页）显示时为 true：底色交给宿主 ——
+        /// 别处页面都是"背景图/亚克力 + 半透明卡片"，这里再铺一层白就成了另一种世界。
+        /// </summary>
+        private bool _embedded;
+
+        internal void SetEmbedded(bool on)
+        {
+            if (_embedded == on) return;
+            _embedded = on;
+            ApplyPanelBackground();
+        }
+
         internal void ApplyPanelBackground()
         {
             // 2026-11-27：老存档里存的纯实白 #FFFFFFFF 会把窗口材质/自定义背景图整块盖住，
             //   看上去这个面板和别处不是一个世界。取值时兜一道，等同一次性迁移。
+            if (_embedded)
+            {
+                // 嵌在主界面时不要自己的底色：露出宿主的背景图/亚克力，只保留卡片本身。
+                // 主题变体也跟着宿主，不再按面板底色切深浅。
+                Background = new SolidColorBrush(Colors.Transparent);
+                return;
+            }
+
             var panelColor = settings.PanelBackgroundColor;
             if (string.Equals(panelColor, "#FFFFFFFF", StringComparison.OrdinalIgnoreCase)) panelColor = "#B3FFFFFF";
             var brush = BrushFrom(panelColor, new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)));
@@ -375,6 +396,7 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
 
             if (Tabs.SelectedIndex == 2)
             {
+                RefreshClassIsland();          // 装完插件 / CI 启停状态变了，切页就得看到最新的
                 RefreshTimetable();
                 return;
             }
