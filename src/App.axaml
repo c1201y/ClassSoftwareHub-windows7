@@ -1,4 +1,4 @@
-<Application xmlns="https://github.com/avaloniaui"
+﻿<Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sty="using:FluentAvalonia.Styling"
              xmlns:fa="using:FluentAvalonia.UI.Controls"
@@ -295,6 +295,8 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="CshCaptionGlyphBrush" Color="#1B1B1B" />
+                    <!-- 课件续页面板里的卡片底（嵌进主界面时用；接近实心，免得照片透上来发灰）-->
+                    <SolidColorBrush x:Key="PanelCardBrush" Color="#F7FFFFFF" />
                     <SolidColorBrush x:Key="CshCaptionHoverBrush" Color="#14000000" />
                     <SolidColorBrush x:Key="CshCaptionPressedBrush" Color="#24000000" />
                     <!-- ════════════ Hub AI 品牌资源（自上游移植）════════════
@@ -318,6 +320,7 @@
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="CshCaptionGlyphBrush" Color="#F2F2F2" />
+                    <SolidColorBrush x:Key="PanelCardBrush" Color="#F21E1E1E" />
                     <SolidColorBrush x:Key="CshCaptionHoverBrush" Color="#16FFFFFF" />
                     <SolidColorBrush x:Key="CshCaptionPressedBrush" Color="#26FFFFFF" />
                     <!-- ══ Hub AI 品牌资源（深色）：深色**不做多色氛围渐变**（实测翻车：同色差在深色

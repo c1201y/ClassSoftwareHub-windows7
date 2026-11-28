@@ -22,14 +22,7 @@
     -->
     <UserControl.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="PanelCardBrush" Color="#CCFFFFFF" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="PanelCardBrush" Color="#CC262626" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>            <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.MergedDictionaries>
                 <!-- 设置卡片主题（插件自带的 SettingsCard，不依赖 FluentAvalonia，见 Ui/SettingsCard.cs）。 -->
                 <ResourceInclude Source="avares://ClassSoftwareHub/SlideSync/Ui/SettingsCard.axaml" />
             </ResourceDictionary.MergedDictionaries>
@@ -241,7 +234,13 @@
                             HorizontalAlignment="Center"
                             Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-                    <Grid Grid.Column="2">
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource PanelCardBrush}"
+                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,16">
+                        <Grid>
                         <Grid x:Name="DetailPanel" RowDefinitions="Auto,*,Auto">
                             <StackPanel Grid.Row="0">
                                 <TextBlock x:Name="DetailName"
@@ -358,6 +357,7 @@
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                         </StackPanel>
                     </Grid>
+                        </Border>
                 </Grid>
 
                 <!-- 底部状态条：台账文件 + 记录总数；操作结果（导出/跳页）另起一行（见下）。 -->
