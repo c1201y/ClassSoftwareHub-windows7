@@ -18,7 +18,6 @@ public static class FloatingWindowCoordinator
         Try(() => SubjectToolsWindow.HideWindow());
         Try(() => PptMenuWindow.HideMenu());
         Try(() => TrayMenuWindow.DismissOpen());
-        Try(() => VirtualKeyboardWindow.HideKeyboard());
     }
 
     private static void Try(Action action)

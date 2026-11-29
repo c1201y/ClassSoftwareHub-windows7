@@ -829,8 +829,8 @@ public sealed partial class ShellPage : PageBase
             "MachineCheckPage" => "machinecheck",
             "EasiNoteGuardPage" => "easiguard",
             "ProcessGuardPage" => "procguard",
-            "VirtualKeyboardPage" => "virtualkeyboard",
             "ExperimentalPage" => "experimental",
+            "VirtualKeyboardPage" => "virtualkeyboard",
             "ChangelogPage" => "changelog",
             "SettingsPage" => "settings",
             "AboutPage" => "about",            // 自上游 dv1.2.2 移植的「关于」页
@@ -1333,7 +1333,6 @@ public sealed partial class ShellPage : PageBase
                 ContentFrame.Navigate(typeof(ProcessGuardPage));
                 return;
             case "virtualkeyboard":
-                ContentFrame.Navigate(typeof(VirtualKeyboardPage));
                 return;
             case "autoshutdown":
                 ContentFrame.Navigate(typeof(AutoShutdownPage));

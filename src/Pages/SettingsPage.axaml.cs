@@ -141,6 +141,7 @@ public sealed partial class SettingsPage : PageBase
         TopMostSwitch.IsChecked = s.AlwaysOnTop;
         AutoStartSwitch.IsChecked = s.AutoStart;
         MinimizeSwitch.IsChecked = s.MinimizeOnStart;
+        RememberSwitch.IsChecked = s.RememberWindowBounds;
         TraySwitch.IsChecked = s.CloseToTray;
         RefreshLicenseCard();
 
@@ -1847,4 +1848,12 @@ public sealed partial class SettingsPage : PageBase
     }
 
     private bool BackdropImageSwitchValue() => BackdropImageFloatingSwitch.IsChecked == true;
+
+    private void RememberSwitch_Toggled(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        App.Settings.Current.RememberWindowBounds = RememberSwitch.IsChecked == true;
+        App.Settings.Save();
+    }
+
 }

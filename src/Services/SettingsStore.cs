@@ -269,6 +269,19 @@ public sealed class AppSettings
     public int SidebarGridCellSize { get; set; } = 60;
 
     /// <summary>
+    /// 图标网格一页几列（贴左右边时有效；2~6，默认 4）。
+    /// 2026-11-29：用户要求可自定义，之前写死 4 列。
+    /// </summary>
+    public int SidebarGridColumns { get; set; } = 4;
+
+    /// <summary>
+    /// 网格样式底部那行快捷按钮：逗号分隔的 id，顺序即显示顺序。
+    /// 可选：fold（收起）/ pin（常驻）/ hide（隐藏）/ openapp（打开应用）/
+    ///       shutdown（关机）/ lock（锁定）/ restart（重启）。空 = 不显示这一行。
+    /// </summary>
+    public string SidebarQuickButtons { get; set; } = "fold,pin,hide,openapp";
+
+    /// <summary>
     /// ⚠️ **已弃用**（已从"一个总开关"改成"逐颗一个开关"）：
     /// 老存档里 <c>false</c> = 底排全部隐藏。现在只用来做**一次性迁移**
     /// （见 <c>SettingsStore.MigrateSidebarFooter</c>，迁完就把它拨回 true 当"已迁"标记）。
@@ -315,10 +328,10 @@ public sealed class AppSettings
     public bool VirtualKeyboardCaptureSystem { get; set; }
 
     /// <summary>布局模式：<c>full</c>（完整，**默认**）/ <c>compact</c>（精简）。见 <c>Data.KeyboardLayouts</c>。</summary>
-    public string VirtualKeyboardMode { get; set; } = Data.KeyboardLayouts.ModeFull;
+    public string VirtualKeyboardMode { get; set; } = "full";
 
     /// <summary>当前层：letters / symbols / numpad。</summary>
-    public string VirtualKeyboardLayer { get; set; } = Data.KeyboardLayouts.Letters;
+    public string VirtualKeyboardLayer { get; set; } = "letters";
 
     /// <summary>键帽缩放（0.7 ~ 1.6），连续可调。</summary>
     public double VirtualKeyboardScale { get; set; } = 1.0;
@@ -329,7 +342,7 @@ public sealed class AppSettings
     /// 虚拟键盘面板的透明度：1 = 不透明，越小越透（0.2 起，再低就看不清键帽了）。
     /// 只有面板底色跟着变，键帽保持系统实色 —— 整块都透会把字糊掉。
     /// </summary>
-    public double VirtualKeyboardOpacity { get; set; } = 0.92;
+    public double VirtualKeyboardOpacity { get; set; } = 0.75;
 
     /// <summary>键帽文字缩放（0.8 ~ 1.3）。</summary>
     public double VirtualKeyboardFontScale { get; set; } = 1.0;
@@ -379,6 +392,11 @@ public sealed class AppSettings
 
     /// <summary>上次退出时是不是最大化（下次启动照旧最大化）。</summary>
     public bool WindowMaximized { get; set; }
+
+    /// <summary>
+    /// 记住上次窗口大小/位置（默认开）。关掉就每次启动都直接最大化，不还原窗口态。
+    /// </summary>
+    public bool RememberWindowBounds { get; set; } = true;
 
     public double WebZoom { get; set; } = 1.0;
     public string LastUrl { get; set; } = "";

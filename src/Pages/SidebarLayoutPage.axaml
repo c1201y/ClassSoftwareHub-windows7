@@ -34,7 +34,7 @@
              居中改内层 Grid 的 MaxWidth + Center。 -->
         <ScrollViewer x:Name="PageScroll" Padding="24,36,24,44" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <!-- 原版 RowSpacing="14" → 每行子元素各自带 0,0,0,14 的底边距 -->
-            <Grid x:Name="WorkspaceRoot" MaxWidth="960" HorizontalAlignment="Center">
+            <Grid x:Name="WorkspaceRoot" MaxWidth="1250" HorizontalAlignment="Left">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -54,6 +54,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+
 
                     <!-- 左：模块库 -->
                     <!-- 原版 RowSpacing="10" → 标题行自带底边距 -->
@@ -284,9 +285,27 @@
                                         ValueChanged="GridCellSize_ValueChanged" />
                                 <TextBlock x:Name="GridCellSizeText" MinWidth="52" VerticalAlignment="Center"
                                            FontSize="12" Opacity="0.75" />
+                                <TextBlock Text="·" FontSize="12" Opacity="0.4" VerticalAlignment="Center" />
+                                <TextBlock Text="每行列数" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
+                                <NumericUpDown x:Name="GridColsBox" Width="110" Minimum="2" Maximum="6"
+                                               Increment="1" ValueChanged="GridCols_ValueChanged" />
+                                <Button Content="切换布局" Click="TogglePanelStyle_Click" Padding="10,4" />
                             </StackPanel>
                         </views:SettingsCard>
 
+
+                        <views:SettingsCard Header="快捷按钮（网格底部那一行）"
+                                               Description="点「选择要显示的按钮…」挑选侧栏底部那行显示什么；候选包含全部侧栏模块和常用动作。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE762;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <TextBlock x:Name="QuickSummaryText" FontSize="12" Opacity="0.75"
+                                           MaxWidth="520" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Button x:Name="QuickPickButton" Content="选择要显示的按钮…"
+                                        Click="QuickPick_Click" Padding="12,4" />
+                            </StackPanel>
+                        </views:SettingsCard>
                         <!--
                           展开面板高度：交给用户自己拖。
                           滑块 45~95（占工作区高度），拖动即时生效；落盘防抖 350ms（见 HeightRatio_ValueChanged）。
@@ -394,49 +413,8 @@
                     <TextBlock Text="侧边栏底部按钮" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
                     <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
                                Text="侧边栏展开面板底部自带的一排按钮，逐颗控制显示与隐藏；侧边栏按实际显示的颗数收缩。" />
-                    <StackPanel Spacing="4">
-
-                        <views:SettingsCard Header="收起" Description="把侧边栏收成一条窄条，收起来后仍可重新展开。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE76C;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="FoldToggle" Tag="fold" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="常驻" Description="侧边栏展开后保持展开，不自动收起。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE718;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="PinToggle" Tag="pin" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="位置复原" Description="把侧边栏移回屏幕边缘的居中位置。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE777;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="ResetToggle" Tag="reset" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="隐藏" Description="把侧边栏从屏幕上隐藏，可从托盘菜单重新显示。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xED1A;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="HideToggle" Tag="hide" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="打开应用" Description="唤出软件主界面，主窗口最小化或收进托盘时使用。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE80F;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="OpenAppToggle" Tag="openapp" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                    </StackPanel>
+                    <!-- 2026-11-29（用户：这个改成所有组件都能加）：不再写死五颗，按设置动态生成 -->
+                    <StackPanel x:Name="FooterButtonsHost" Spacing="4" />
 
                     <!--
                       ============ 关机 ============

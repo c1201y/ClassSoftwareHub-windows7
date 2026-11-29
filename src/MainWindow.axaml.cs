@@ -616,8 +616,17 @@ public sealed partial class MainWindow : Window
             MinWidth = minW;
             MinHeight = minH;
 
-            Width = Math.Clamp(_settings.Current.WindowWidth, minW, maxW);
-            Height = Math.Clamp(_settings.Current.WindowHeight, minH, maxH);
+            // 记住大小=关：构造期就按工作区大小，别先摆成上次的窗口尺寸再最大化（那就是"抽两下"）
+            if (_settings.Current.RememberWindowBounds)
+            {
+                Width = Math.Clamp(_settings.Current.WindowWidth, minW, maxW);
+                Height = Math.Clamp(_settings.Current.WindowHeight, minH, maxH);
+            }
+            else
+            {
+                Width = maxW;
+                Height = maxH;
+            }
 
             // 夹完之后把真正生效的尺寸写回去，免得下次启动又拿旧的超大值来夹
             if (_settings.Current.WindowWidth != (int)Width || _settings.Current.WindowHeight != (int)Height)
@@ -635,6 +644,8 @@ public sealed partial class MainWindow : Window
             SizeChanged += (_, _) => ScheduleBoundsSave();
         }
         catch { }
+
+        Opened += (_, _) => EnsureStartMaximized();
 
         Closing += (_, _) =>
         {
@@ -1318,7 +1329,65 @@ public sealed partial class MainWindow : Window
     /// 恢复上次的窗口位置/大小/最大化，并按**当前屏幕**夹一趟（自上游 1.2.0 移植）。
     /// ⛔ 不夹的话，换回一台更小的机器时窗口会落到屏幕外 —— 用户看到的就是"程序在跑，主界面不显示"。
     /// </summary>
+    /// <summary>启动要最大化：Show 之后还要补一次状态。</summary>
+    private bool _startMaximized;
+
     private void LoadWindowBounds()
+    {
+        try
+        {
+            // 2026-11-28（用户：先大后小）＋「记住上次窗口大小（默认开）」：
+            //   记住 → 还原上次的尺寸/位置/最大化状态，但**第一帧就摆好**，不让框架事后覆盖造成跳动；
+            //   不记住 → 直接按工作区大小最大化。
+            var primary = Screens.Primary;
+            var work = primary?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
+            var scale = primary?.Scaling ?? 1.0;
+            if (scale <= 0) scale = 1.0;
+
+            var w = (int)(work.Width / scale);
+            var h = (int)(work.Height / scale);
+
+            if (!_settings.Current.RememberWindowBounds)
+            {
+                if (w > 0 && h > 0)
+                {
+                    if (MinWidth > w) MinWidth = w;
+                    if (MinHeight > h) MinHeight = h;
+                    Width = w;
+                    Height = h;
+                }
+
+                _startMaximized = true;
+                WindowState = WindowState.Maximized;
+                Core.AppLog.Info("window", "启动窗口｜记住大小=关｜状态=最大化｜工作区=" + w + "x" + h);
+                return;
+            }
+
+            // 记住：先用老逻辑摆位置/尺寸（此时尚未 Show，不会闪），再按上次状态定最大化
+            LoadWindowBoundsLegacy();
+
+            if (_settings.Current.WindowMaximized && w > 0 && h > 0)
+            {
+                // 第一帧就按工作区大小，避免"先窗口态再最大化"的视觉跳变
+                if (MinWidth > w) MinWidth = w;
+                if (MinHeight > h) MinHeight = h;
+                Width = w;
+                Height = h;
+                _startMaximized = true;
+            }
+
+            Core.AppLog.Info("window", "启动窗口｜记住大小=开｜尺寸=" + (int)Width + "x" + (int)Height
+                + "｜上次最大化=" + _settings.Current.WindowMaximized);
+            return;
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("window", "恢复窗口位置", ex);
+        }
+    }
+
+    /// <summary>老实现：按上次尺寸/位置还原（现在启动不走这条，留着给"记住窗口大小"的开关用）。</summary>
+    private void LoadWindowBoundsLegacy()
     {
         try
         {
@@ -1843,8 +1912,15 @@ public sealed partial class MainWindow : Window
         try
         {
             _hiddenToTray = false;
+
+            // 2026-11-28（用户：从侧栏「打开应用」叫主窗口会先抖一下）：
+            //   以前是 Show() 先按窗口态露一帧，再用 SW_RESTORE 拉回来、之后才最大化 —— 那一帧就是抖动。
+            //   现在**在 Show 之前**就把状态定成最大化，系统直接以最大化的形态创建显示。
+            var wantMax = _settings.Current.WindowMaximized || !_settings.Current.RememberWindowBounds;
+            if (wantMax && WindowState != WindowState.Maximized) WindowState = WindowState.Maximized;
+
             Show();
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            if (!wantMax && WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
 
             var hwnd = TryGetHwnd();
@@ -1860,7 +1936,8 @@ public sealed partial class MainWindow : Window
                 //
                 //     所以这里必须再压一道 Win32，把**系统侧**的状态硬掰回来。
                 //     SW_RESTORE 对"隐藏"和"最小化"两种情况都管用（激活并显示、必要时还原尺寸）。
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+                // 要最大化就直接 SW_MAXIMIZE（SW_RESTORE 会先还原成窗口态，又是一次抖动）
+                NativeMethods.ShowWindow(hwnd, wantMax ? 3 /*SW_MAXIMIZE*/ : NativeMethods.SW_RESTORE);
                 NativeMethods.SetForegroundWindow(hwnd);
             }
         }
@@ -2605,6 +2682,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public void ExitApp()
     {
+        try { Services.VirtualKeyboard.VirtualKeyboardService.Stop(); } catch { }
         Core.AppLog.Info("exit", "退出流程开始｜触发=ExitApp()");
         _exitRequested = true;
         // 让工具浮窗 / Q 群反馈窗的 Closing 放行（它们默认是"关掉 = 收起来"）。
@@ -2635,7 +2713,6 @@ public sealed partial class MainWindow : Window
 
         // ① 先摘钩子 / 还原注册表（虚拟键盘）。必须在任何硬退兜底之前 —— 硬退会跳过清理，
         //    把"系统键盘不自动弹"这种脏状态留在用户机器上。
-        try { Services.VirtualKeyboard.VirtualKeyboardService.Stop(); } catch { }
 
         // ② 显式关掉我们自己建的每一个窗口，再请应用退出。
         //    ⛔ 不能只依赖 desktop.Shutdown()，实测它会漏窗口：
@@ -2746,4 +2823,44 @@ public sealed partial class MainWindow : Window
         isMaximized = WindowState == WindowState.Maximized,
         navigated = _sheetHost is { IsReady: true },
     };
+
+    /// <summary>
+    /// 启动最大化：Opened 后补一次，下一个 UI 轮次再确认一次
+    /// （Show 之后框架会用 Width/Height 覆盖一次状态，只补一次有时会被吃掉）。
+    /// </summary>
+    private void EnsureStartMaximized()
+    {
+        if (!_startMaximized) return;
+        try
+        {
+            if (WindowState != WindowState.Maximized) WindowState = WindowState.Maximized;
+
+            // Avalonia 的 WindowState 会在 Show 之后被 Width/Height 覆盖一次（这就是"看着不全屏"的原因）。
+            // 这里再用 Win32 的 SW_MAXIMIZE 兜一次：HWND 级别最大化，谁也覆盖不掉。
+            var hwnd = Platform.Backdrop.TryGetHwnd(this);
+            if (hwnd != IntPtr.Zero)
+            {
+                Platform.NativeMethods.ShowWindow(hwnd, 3 /*SW_MAXIMIZE*/);
+                Core.AppLog.Info("window", "启动最大化｜SW_MAXIMIZE 已下发｜状态=" + WindowState);
+            }
+
+            // 下一轮再确认一次（框架补尺寸是异步的），确认完只记日志，不再反复 Maximize
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    var h = Platform.Backdrop.TryGetHwnd(this);
+                    if (h != IntPtr.Zero && !Platform.NativeMethods.IsZoomed(h))
+                        Platform.NativeMethods.ShowWindow(h, 3);
+                    Core.AppLog.Info("window", "启动最大化｜补正完成｜状态=" + WindowState + "｜zoomed=" + (h != IntPtr.Zero && Platform.NativeMethods.IsZoomed(h)));
+                }
+                catch { }
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("window", "启动最大化补正", ex, Core.LogLevel.Debug);
+        }
+    }
+
 }

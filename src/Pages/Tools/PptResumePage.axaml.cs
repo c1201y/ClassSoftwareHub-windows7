@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Styling;
 using ClassSoftwareHub.Desktop.Platform;
 using ClassSoftwareHub.Desktop.Services;
@@ -20,11 +20,17 @@ public sealed partial class PptResumePage : PageBase
     public override void OnNavigatedTo(object? parameter)
     {
         if (_panel is not null) return;
+
         _panel = PptResumeService.Current.CreatePanel();
         if (_panel is not null)
         {
-            // 面板底色偏暗时只切换这一块的主题变体，不影响主界面。
-            _scope = new ThemeVariantScope { Child = _panel };
+            // 底色交给主界面：和「桌面留言」等页面一样露出背景图/亚克力，只保留卡片本身。
+            _panel.SetEmbedded(true);
+
+            // 2026-11-28：页面本身保持透明（露出背景图/亚克力），
+            // 卡片交给面板内部那两块（左课件库列表、右详情）——
+            // 和「桌面留言」那种"照片 + 若干白色卡片"一致。
+            _scope = new ThemeVariantScope { Child = _panel, RequestedThemeVariant = Avalonia.Application.Current?.RequestedThemeVariant ?? ActualThemeVariant };
             Content = _scope;
             Core.AppLog.Step("ppt-resume", "控制面板已嵌入课件续页页面");
         }

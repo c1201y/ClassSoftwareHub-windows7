@@ -50,8 +50,7 @@ public static class TeachingActions
                 case "switchuser": SwitchUser(); break;
                 case "logout": return PrepareLogout();
                 case "mag": ToggleSystemMagnifier(); break;
-                case "keyboard": Views.VirtualKeyboardWindow.Toggle(); break;
-
+    
                 // 常用系统入口四件套（自上游 dv1.2.1 移植）：
                 // 文件资源管理器 / 运行 / 屏幕键盘 / 锁定电脑。
                 // 「锁定电脑」复用上面已有的 lock 分支，这里只补另外三个。
@@ -59,7 +58,8 @@ public static class TeachingActions
                 //    （本程序自己的虚拟键盘走 "keyboard" 分支，两者是不同东西）。
                 case "explorer": OpenExplorer(); break;
                 case "run": OpenRunDialog(); break;
-                case "osk": OpenOnScreenKeyboard(); break;
+                case "keyboard": Views.VirtualKeyboardWindow.Toggle(); break;
+            case "osk": OpenOnScreenKeyboard(); break;
 
                 case "taskview": TaskView(); break;
                 case "showdesktop": ShowDesktop(); break;

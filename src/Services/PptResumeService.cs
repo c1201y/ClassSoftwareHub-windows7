@@ -137,8 +137,30 @@ public sealed class PptResumeService
 
     // ── 启动 ─────────────────────────────────────────────────────────────
 
+    private bool _ciWidgetTried;
+
+    /// <summary>
+    /// 启动时把随包分发的「精简版」CI 插件装进 ClassIsland（只试一次、失败不打扰）。
+    /// 用户要求：CSH 下载时就带着一份给 CI 用的阉割版 —— 这里负责落盘。
+    /// </summary>
+    private void EnsureCiWidgetOnce()
+    {
+        if (_ciWidgetTried) return;
+        _ciWidgetTried = true;
+        try
+        {
+            if (ClassIslandLink.Detect().Found)
+                ClassIslandLink.EnsureCiWidget(out var msg);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("classisland", "确保精简版插件", ex, LogLevel.Debug);
+        }
+    }
+
     public void EnsureStarted()
     {
+        EnsureCiWidgetOnce();
         lock (_gate)
         {
             if (_loaded) return;
@@ -694,6 +716,7 @@ public sealed class PptResumeService
     public void OpenPanel()
     {
         EnsureStarted();
+
         Dispatcher.UIThread.Post(() =>
         {
             try

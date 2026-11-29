@@ -170,7 +170,6 @@ public static class SidebarModules
         new() { Id = "clipboard", Name = "剪贴板历史", ShortName = "剪贴板", LongName = "剪贴板", Glyph = "\uE8C8", Kind = SidebarModuleKinds.Action, Note = "等同 Win+V：打开剪贴板历史，挑一条粘到刚才那个窗口里（需先在系统「设置 → 系统 → 剪贴板」里打开剪贴板历史）" },
 
         new() { Id = "mag", Name = "放大镜", ShortName = "放大", LongName = "放大镜", Glyph = "\uE71E", Kind = SidebarModuleKinds.Action, Note = "调用系统放大镜（跟随鼠标区域）；再次单击关闭" },
-        new() { Id = "keyboard", Name = "打开键盘", ShortName = "键盘", Glyph = "\uE765", Kind = SidebarModuleKinds.Action, Note = "在屏幕底边摆出自绘虚拟键盘（再单击收起）。键盘是独立浮窗，不切换主界面、显示时不抢焦点；「只有触摸才弹」等行为在「实验性功能 → 虚拟键盘」里设" },
         new() { Id = "screenshot", Name = "截屏贴图", ShortName = "截屏", LongName = "截屏贴图", Glyph = "\uE722", Kind = SidebarModuleKinds.Action, Note = "框选区域后在编辑窗中标注：画笔 / 荧光笔 / 箭头 / 矩形 / 椭圆 / 文字 / 马赛克，并支持撤销与重做；随后可复制到剪贴板 / 保存到本地 / 钉图（钉图按 1:1 显示，拖动边框可缩放，双击或右键关闭）" },
         new() { Id = "taskview", Name = "任务视图", ShortName = "任务", LongName = "任务视图", Glyph = "\uE7C4", Kind = SidebarModuleKinds.Action, Note = "等同 Win+Tab" },
         new() { Id = "showdesktop", Name = "回到桌面", ShortName = "桌面", LongName = "回到桌面", Glyph = "\uE7F4", Kind = SidebarModuleKinds.Action, Note = "最小化所有窗口以显示桌面；再次单击即可还原（不关闭任何程序）" },
@@ -202,6 +201,7 @@ public static class SidebarModules
         // Kind 仍是 Action —— 清单、排序、侧边布局页都按普通动作处理，只有点击那一下
         // 走弹菜单分支（按 id 分派，与「安全选项」同一个做法）。
         // 放动作组**最末尾**：它是"出问题才去按"的按钮，不该占常用位置。
+        new() { Id = "keyboard", Name = "打开键盘", ShortName = "键盘", Glyph = "\uE765", Kind = SidebarModuleKinds.Action, Note = "在屏幕底边摆出自绘虚拟键盘（再单击收起）" },
         new() { Id = "ppttouch", Name = "PowerPoint 触控", ShortName = "PPT", LongName = "PPT 触控", Glyph = "\uE786", Kind = SidebarModuleKinds.Action, Note = "单击弹出菜单，开启或关闭放映时的触控手势与长按菜单（两者都关掉就不会再干扰 PowerPoint 本身）；同一组开关也在「PPT 触控优化」页里" },
 
         // 「最小化全部窗口」已删：「回到桌面」在 Windows 上做的事跟它一模一样（都是把窗口全收起来、再按一次还原），

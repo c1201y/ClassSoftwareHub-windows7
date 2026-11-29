@@ -416,6 +416,8 @@ public sealed partial class WelcomePage : PageBase
     private List<SoftwareApp> _recommendPicks = new();
     private double _recommendOffset;
     private double _recommendDistance;
+    /// <summary>滚到最右后的 10 秒停顿时长（到点自动从头播放）。</summary>
+    private DateTime _recommendEndPauseUntil = DateTime.MinValue;
     private DispatcherTimer? _recommendTimer;
 
     /// <summary>
@@ -430,9 +432,10 @@ public sealed partial class WelcomePage : PageBase
 
         StopRecommendScroll();
 
+        // 2026-11-28：改成每次随机挑 30 个（直接从软件库挑，以后不用维护精选名单）
         _recommendPicks = apps.Count == 0
             ? new List<SoftwareApp>()
-            : PickRecommendations(apps, 12, _recommendSeed);
+            : PickRecommendations(apps, 30, Random.Shared.Next());
 
         if (_recommendPicks.Count == 0)
         {
@@ -463,28 +466,25 @@ public sealed partial class WelcomePage : PageBase
         var viewport = RecommendViewport.Bounds.Width;
         if (viewport <= 0) return;   // 还没布局出来，等 SizeChanged 再铺
 
+        // 右侧留出「更多应用」那块的宽度（132 + 12 间距）
+        var stripW = Math.Max(120, viewport - 144);
+
         var unit = RecommendCardW + RecommendGap;
-        var perGroup = Math.Max(_recommendPicks.Count,
-            (int)Math.Ceiling((viewport + RecommendGap) / unit));
 
-        var group = new List<SoftwareApp>(perGroup);
-        for (var i = 0; i < perGroup; i++) group.Add(_recommendPicks[i % _recommendPicks.Count]);
-
-        // 视口裁剪：超出部分藏起来（Avalonia 里 Clip 是几何对象，跟 WinUI 一样）
-        RecommendViewport.Clip = new RectangleGeometry(new Rect(0, 0, viewport, RecommendTopH + 60));
+        // 视口裁剪：超出部分藏起来
+        RecommendViewport.Clip = new RectangleGeometry(new Rect(0, 0, stripW, RecommendTopH + 60));
 
         foreach (var (app, handler) in _recommendIconHooks) app.PropertyChanged -= handler;
         _recommendIconHooks.Clear();
 
         RecommendStrip.Children.Clear();
+        foreach (var app in _recommendPicks) RecommendStrip.Children.Add(BuildRecommendCard(app));
 
-        // 两组首尾相接：位移一组宽度即无缝回到起点
-        for (var copy = 0; copy < 2; copy++)
-            foreach (var app in group)
-                RecommendStrip.Children.Add(BuildRecommendCard(app));
-
-        _recommendDistance = group.Count * unit;     // 一整组的位移距离
+        // 只画一遍：滚到最右就停下等 10 秒（这段时间右侧露出「更多应用」），然后从头再来
+        _recommendDistance = Math.Max(0, _recommendPicks.Count * unit - stripW);
         _recommendOffset = 0;
+        _recommendEndPauseUntil = DateTime.MinValue;
+        RecommendMore.IsVisible = false;
         ((TranslateTransform)RecommendStrip.RenderTransform!).X = 0;
         StartRecommendScroll();
     }
@@ -511,8 +511,25 @@ public sealed partial class WelcomePage : PageBase
             if (MotionGate.Busy) return;
             if (host is not null && !host.IsActive) return;
 
+            // 2026-11-28：滚到最右不再无缝回绕，而是停 10 秒（右侧露出「更多应用」），然后从头再来
+            var now2 = DateTime.UtcNow;
+            if (_recommendEndPauseUntil != DateTime.MinValue)
+            {
+                if (now2 < _recommendEndPauseUntil) return;
+                _recommendEndPauseUntil = DateTime.MinValue;
+                RecommendMore.IsVisible = false;
+                _recommendOffset = 0;
+                ((TranslateTransform)RecommendStrip.RenderTransform!).X = 0;
+                return;
+            }
+
             _recommendOffset += RecommendSpeed * delta;
-            if (_recommendOffset >= _recommendDistance) _recommendOffset -= _recommendDistance;
+            if (_recommendOffset >= _recommendDistance && _recommendDistance > 0)
+            {
+                _recommendOffset = _recommendDistance;
+                _recommendEndPauseUntil = now2.AddSeconds(10);
+                RecommendMore.IsVisible = true;
+            }
             ((TranslateTransform)RecommendStrip.RenderTransform!).X = -_recommendOffset;
         };
         _recommendTimer.Start();
@@ -526,7 +543,25 @@ public sealed partial class WelcomePage : PageBase
 
     private bool _recommendPaused;
 
-    private void Recommend_PointerEntered(object? sender, PointerEventArgs e) => _recommendPaused = true;
+    // 2026-11-28（用户）：鼠标停在这条上**不要**停——继续按默认速度滚；要停就用滚轮自己停。
+    private void Recommend_PointerEntered(object? sender, PointerEventArgs e) => _recommendPaused = false;
+
+    /// <summary>
+    /// 在推荐条上滚轮 = 左右翻这条（滚一格约一张卡）。滚完不会暂停自动滚动，接着按默认速度走。
+    /// </summary>
+    private void Recommend_Wheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_recommendDistance <= 0) return;
+
+        var step = RecommendCardW + RecommendGap;
+        _recommendOffset -= e.Delta.Y * step * 0.6;
+
+        if (_recommendOffset > _recommendDistance) _recommendOffset = _recommendDistance;
+        if (_recommendOffset < 0) _recommendOffset = 0;
+
+        if (RecommendStrip.RenderTransform is TranslateTransform t) t.X = -_recommendOffset;
+        e.Handled = true;
+    }
 
     private void Recommend_PointerExited(object? sender, PointerEventArgs e) => _recommendPaused = false;
 
@@ -999,4 +1034,11 @@ public sealed partial class WelcomePage : PageBase
                 break;
         }
     }
+
+    /// <summary>「更多应用」→ 直接进「软件下载」。</summary>
+    private void Recommend_More_Click(object? sender, RoutedEventArgs e)
+    {
+        App.MainWindow?.Shell.NavigateTo("downloads");
+    }
+
 }

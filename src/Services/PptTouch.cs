@@ -359,6 +359,9 @@ public static class PptTouch
         // 这样才能知道用户是不是切到了笔 / 荧光笔 —— 墨迹模式下手指是在画线，
         // 位移轻松越过滑动阈值，光看鼠标消息根本分辨不出来。
         try { PptPointerState.Start(); } catch (Exception ex) { AppLog.Catch("ppttouch", "启动指针状态轮询", ex); }
+
+        // 放映窗快照（钩子只读它，见 RefreshSlideshowSnapshot）
+        _snapTimer ??= new System.Threading.Timer(_ => RefreshSlideshowSnapshot(), null, 0, 250);
     }
 
     /// <summary>卸载钩子。没在跑就直接返回。</summary>
@@ -646,7 +649,7 @@ public static class PptTouch
         if (info.dwExtraInfo == PptTouchNative.OurInjectedMark) return false;
 
         // 只在放映时动手 —— 平时右键是用户和别的程序的事，一个都不能碰
-        if (!IsSlideshowForeground(out _, out _)) return false;
+        if (!IsSlideshowForegroundFast()) return false;
 
         // 鼠标右键也弹我们的菜单，但只在按下那一下弹，且菜单已经开着就别再弹一次
         if (msg == PptTouchNative.WM_RBUTTONDOWN && !PptMenu.IsBlocking && _customMenu)
@@ -737,7 +740,8 @@ public static class PptTouch
 
         if (msg == PptTouchNative.WM_LBUTTONDOWN)
         {
-            if (!IsSlideshowForeground(out var fgHwnd, out var scale))
+            var fgHwnd = _snapSlideshow; var scale = _snapScale;
+        if (!IsSlideshowForegroundFast())
             {
                 _tracking = false;
                 DiagNotSlideshow(fgHwnd);
@@ -766,7 +770,8 @@ public static class PptTouch
         var elapsed = Environment.TickCount64 - _startTick;
 
         // 抬起那一刻放映已经退出（按 Esc / 切窗口）就别再动作
-        if (!IsSlideshowForeground(out var endHwnd, out _))
+        var endHwnd = _snapSlideshow;
+        if (!IsSlideshowForegroundFast())
         {
             var cls = new StringBuilder(64);
             PptTouchNative.GetClassName(endHwnd, cls, cls.Capacity);
@@ -994,6 +999,37 @@ public static class PptTouch
     /// 前台窗口是 PowerPoint 的全屏放映窗口（窗口类名 <c>screenClass</c>）。
     /// ⚠️ 必须同时核对进程名：只看类名的话，别的程序起个同名窗口就能让本功能乱点。
     /// </summary>
+    // 2026-11-28（用户：整机鼠标不动、卡死）：低级鼠标钩子里**不能**做 OpenProcess / 枚举窗口这些活，
+    //   一次回调超过系统阈值（默认 1s）Windows 就会挂起**整机鼠标输入**。
+    //   这里改成 250ms 定时器提前算好，钩子只读两个 volatile 字段。
+    private static System.Threading.Timer? _snapTimer;
+    private static volatile IntPtr _snapSlideshow;
+    private static volatile bool _snapForeground;
+    private static double _snapScale = 1.0;   // 只在 UI/定时器线程写，读的时候容许旧值（volatile 不支持 double）
+
+    /// <summary>钩子专用：读快照，零系统调用。</summary>
+    private static bool IsSlideshowForegroundFast()
+        => _snapForeground && _snapSlideshow != IntPtr.Zero;
+
+    /// <summary>定时器里刷新快照（250ms 一次，不在钩子线程）。</summary>
+    private static void RefreshSlideshowSnapshot()
+    {
+        try
+        {
+            if (IsSlideshowForeground(out var hwnd, out var scale))
+            {
+                _snapSlideshow = hwnd;
+                _snapScale = scale;
+                _snapForeground = true;
+            }
+            else
+            {
+                _snapForeground = false;
+            }
+        }
+        catch { _snapForeground = false; }
+    }
+
     private static bool IsSlideshowForeground(out IntPtr hwnd, out double scale)
     {
         hwnd = PptTouchNative.GetForegroundWindow();

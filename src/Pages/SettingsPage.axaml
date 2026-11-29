@@ -363,6 +363,15 @@
                                       IsCheckedChanged="MinimizeSwitch_Toggled" />
                     </views:SettingsCard>
 
+                    <views:SettingsCard Header="记住上次窗口大小"
+                                           Description="默认开：下次启动回到上次的窗口尺寸/位置（上次是最大化就最大化）。关掉就每次都直接最大化。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE740;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="RememberSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                      IsCheckedChanged="RememberSwitch_Toggled" />
+                    </views:SettingsCard>
+
                     <views:SettingsCard Header="点关闭时收进托盘"
                                            Description="关闭主窗口时程序继续在后台运行，从托盘图标可重新打开。">
                         <views:SettingsCard.HeaderIcon>

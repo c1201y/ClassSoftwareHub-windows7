@@ -262,6 +262,13 @@
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE714;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
+
+                        <!-- 虚拟键盘（实验性）：自绘键盘，要走触摸钩子/UIA 落点判定，因此归在实验性 -->
+                        <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE765;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
                     </fa:NavigationViewItem.MenuItems>
                 </fa:NavigationViewItem>
                 <!--
@@ -421,18 +428,6 @@
                         <fa:NavigationViewItem Content="程序专杀" Tag="procguard">
                             <fa:NavigationViewItem.IconSource>
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE7E8;" />
-                            </fa:NavigationViewItem.IconSource>
-                        </fa:NavigationViewItem>
-                        <!--
-                          虚拟键盘：自绘触屏键盘，取代系统触摸键盘的使用体验。
-                          ⚠️ 为什么塞进实验性：它要装全局触摸钩子、跑 UIA 落点判定，还要（可选地）
-                             改一个注册表键 —— 而且"手指点在输入框上才弹"这套判定在真实课堂里的
-                             误判率还没底（不同输入法、不同自绘输入框的表现不完全一致）。
-                          源码：Services/VirtualKeyboard/* + Views/VirtualKeyboardWindow.*
-                        -->
-                        <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
-                            <fa:NavigationViewItem.IconSource>
-                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE765;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
                         <!--
