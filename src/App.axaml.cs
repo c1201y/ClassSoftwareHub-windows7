@@ -659,7 +659,11 @@ public partial class App : Application
                 //    向导收尾时（EndOobeAndShowMainWindow）再交给框架并 Show。
                 if (!deferForOobe) desktop.MainWindow = MainWindow;
 
-            // 开发/自测：--panel-test 直接打开「课件续页」面板页（截图核对样式用）
+            // 开发/自测：--vkbd-test 直接摊开自绘虚拟键盘（核对透明度/圆角/键帽用）
+        if (Environment.GetCommandLineArgs().Any(a => a.Equals("--vkbd-test", StringComparison.OrdinalIgnoreCase)))
+            Views.VirtualKeyboardWindow.Toggle();
+
+        // 开发/自测：--panel-test 直接打开「课件续页」面板页（截图核对样式用）
             if (Environment.GetCommandLineArgs().Any(a => a.Equals("--panel-test", StringComparison.OrdinalIgnoreCase)))
             {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
