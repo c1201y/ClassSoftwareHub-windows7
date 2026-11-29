@@ -1,0 +1,13 @@
+# nonk8s
+# 插件清单（CI 只认 id / name / entranceAssembly / version / apiVersion）。
+# 这个包由 ClassSoftwareHub 一起分发、由 CSH 自动装进 ClassIsland，
+# 只提供 300×176 的小组件；页面/字号等都在 CSH 那边配置。
+
+id: ClassSoftwareHub.CiWidget
+name: 课件续页（精简）
+description: 只有一个小挂件：显示 CSH 当前的课件页码与剩余时间，点「续页」由 CSH 翻页。完整功能在 ClassSoftwareHub 本体里。
+entranceAssembly: ClassSoftwareHub.CiWidget.dll
+url: https://github.com/c1201y/ClassSoftwareHub-windows7
+version: 1.0.0.0
+apiVersion: 2.0.0.0
+author: kkt446

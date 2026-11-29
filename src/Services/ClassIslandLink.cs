@@ -67,6 +67,14 @@ public sealed class CiInstallInfo
 /// </summary>
 public static class ClassIslandLink
 {
+    /// <summary>
+    /// 随 CSH 一起分发的「课件续页（精简）」CI 插件（2026-11-29）。
+    /// 只有一个小挂件，页码与时间都从 CSH 本机接口取 —— 完整版仍在 CSH 本体里。
+    /// </summary>
+    public const string CiWidgetPluginId = "ClassSoftwareHub.CiWidget";
+
+    private const string CiWidgetPackageName = "ClassSoftwareHub.CiWidget.cipx";
+
     public const string PluginId = "ClassSlideSync.Plugin";
     public const string PluginName = "课件续页";
 
@@ -433,6 +441,57 @@ public static class ClassIslandLink
         finally
         {
             try { Directory.Delete(temp, true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// 把随 CSH 分发的「精简版」插件装进 ClassIsland（幂等：已装且版本不旧就跳过）。
+    /// 装的是 <c>ci-widget/ClassSoftwareHub.CiWidget.cipx</c>（跟主程序同目录）。
+    /// </summary>
+    public static bool EnsureCiWidget(out string message)
+    {
+        message = "";
+        try
+        {
+            var ci = Detect();
+            if (!ci.Found) { message = "没找到 ClassIsland，跳过精简版插件"; return false; }
+
+            var pluginDir = Path.Combine(ci.DataRoot, "Plugins", CiWidgetPluginId);
+            if (File.Exists(Path.Combine(pluginDir, CiWidgetPluginId + ".dll")))
+            {
+                message = "精简版插件已存在｜" + pluginDir;
+                return true;
+            }
+
+            var package = Path.Combine(AppContext.BaseDirectory, "ci-widget", CiWidgetPackageName);
+            if (!File.Exists(package))
+            {
+                message = "安装包不在： " + package;
+                return false;
+            }
+
+            var temp = Path.Combine(Path.GetTempPath(), "csh-ciwidget-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                ZipFile.ExtractToDirectory(package, temp);
+                Directory.CreateDirectory(pluginDir);
+                CopyTree(temp, pluginDir);
+            }
+            finally
+            {
+                try { Directory.Delete(temp, true); } catch { }
+            }
+
+            message = "精简版插件已安装｜" + pluginDir;
+            AppLog.Info("classisland", message);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            message = "安装精简版插件失败：" + ex.Message;
+            AppLog.Catch("classisland", "安装精简版插件", ex, LogLevel.Debug);
+            return false;
         }
     }
 

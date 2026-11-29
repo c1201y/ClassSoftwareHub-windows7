@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        2026-11-29：给 ClassIsland 用的「课件续页」精简版插件（用户命名：CI 阉割版）。
+        · 只做一件事：在屏幕上挂一个 300×176 的小组件，显示 CSH 给的页码 / 剩余时间，
+          点「续页」让 CSH 去翻页。
+        · 页码、科目、状态全部**从 CSH 的本机接口拿**（127.0.0.1:ApiPort /api/slidesync/status），
+          插件自己完全不读写 PPT、不碰台账，所以不会有第二份状态。
+        · 完整版仍在 CSH 本体里，两者互不干扰：CSH 显示悬浮卡，CI 只显示这个小组件。
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+        <AssemblyName>ClassSoftwareHub.CiWidget</AssemblyName>
+        <RootNamespace>ClassSoftwareHub.CiWidget</RootNamespace>
+        <ClassIslandPluginSdkVersion>2.1.0.1</ClassIslandPluginSdkVersion>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <DebugType>none</DebugType>
+        <DebugSymbols>false</DebugSymbols>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="ClassIsland.PluginSdk" Version="$(ClassIslandPluginSdkVersion)">
+            <ExcludeAssets>runtime</ExcludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+</Project>

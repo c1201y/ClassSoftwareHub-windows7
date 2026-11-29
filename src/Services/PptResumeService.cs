@@ -137,8 +137,30 @@ public sealed class PptResumeService
 
     // ── 启动 ─────────────────────────────────────────────────────────────
 
+    private bool _ciWidgetTried;
+
+    /// <summary>
+    /// 启动时把随包分发的「精简版」CI 插件装进 ClassIsland（只试一次、失败不打扰）。
+    /// 用户要求：CSH 下载时就带着一份给 CI 用的阉割版 —— 这里负责落盘。
+    /// </summary>
+    private void EnsureCiWidgetOnce()
+    {
+        if (_ciWidgetTried) return;
+        _ciWidgetTried = true;
+        try
+        {
+            if (ClassIslandLink.Detect().Found)
+                ClassIslandLink.EnsureCiWidget(out var msg);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("classisland", "确保精简版插件", ex, LogLevel.Debug);
+        }
+    }
+
     public void EnsureStarted()
     {
+        EnsureCiWidgetOnce();
         lock (_gate)
         {
             if (_loaded) return;
@@ -690,60 +712,10 @@ public sealed class PptResumeService
         }
     }
 
-    /// <summary>给 CI 小组件用的状态快照（2026-11-29）。</summary>
-    public CardState CurrentStateSnapshot()
-    {
-        var st = _lastState ?? new CardState();
-        return new CardState
-        {
-            Showing = st.Showing,
-            Current = st.Current,
-            SlideCount = st.SlideCount,
-            Previous = st.Previous,
-            Finished = st.Finished,
-            FileName = st.FileName,
-            Hint = st.Hint,
-            Context = st.Context,
-            Status = st.Status,
-            RemapNote = st.RemapNote,
-            RemainingPages = st.RemainingPages,
-            RemainingMinutes = st.RemainingMinutes,
-        };
-    }
-
-    /// <summary>
-    /// 是否运行在 ClassIsland 环境（有 CI 安装 / 正在跑）。
-    /// 检测到就只给「小组件」，整套悬浮窗与整块面板都不提供 —— 见 <see cref="OpenPanel"/>。
-    /// </summary>
-    public bool CiMode
-    {
-        get
-        {
-            try
-            {
-                var ci = ClassIslandLink.Detect();
-                return ci.Found || ci.Running;
-            }
-            catch { return false; }
-        }
-    }
-
     /// <summary>打开课件续页：把主窗口叫出来，导航到内嵌面板那一页。</summary>
-    public void OpenPanel() => OpenPanel(false);
-
-    /// <summary>
-    /// <paramref name="forceFull"/>=true 时即使检测到 CI 也打开整块面板（小组件上的「打开面板」用）。
-    /// </summary>
-    public void OpenPanel(bool forceFull)
+    public void OpenPanel()
     {
         EnsureStarted();
-
-        // CI 特供（2026-11-29）：检测到 ClassIsland 就只给小组件，不叫主窗口、不摆悬浮窗。
-        if (!forceFull && CiMode)
-        {
-            Dispatcher.UIThread.Post(() => Views.PptResumeWidgetWindow.Toggle());
-            return;
-        }
 
         Dispatcher.UIThread.Post(() =>
         {
