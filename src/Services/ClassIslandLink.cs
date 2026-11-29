@@ -74,6 +74,7 @@ public static class ClassIslandLink
     public const string CiWidgetPluginId = "ClassSoftwareHub.CiWidget";
 
     private const string CiWidgetPackageName = "ClassSoftwareHub.CiWidget.cipx";
+    private const string CiWidgetPackage17 = "ClassSoftwareHub.CiWidget.1.7.cipx";   // CI 1.x（WPF）
 
     public const string PluginId = "ClassSlideSync.Plugin";
     public const string PluginName = "课件续页";
@@ -463,7 +464,9 @@ public static class ClassIslandLink
                 return true;
             }
 
-            var package = Path.Combine(AppContext.BaseDirectory, "ci-widget", CiWidgetPackageName);
+            // CI 1.x 是 WPF 时代，组件必须用 1.7 那份包；2.x 用默认（Avalonia）那份。
+            var asset = (ci.Version ?? "").StartsWith("1.", StringComparison.Ordinal) ? CiWidgetPackage17 : CiWidgetPackageName;
+            var package = Path.Combine(AppContext.BaseDirectory, "ci-widget", asset);
             if (!File.Exists(package))
             {
                 message = "安装包不在： " + package;
