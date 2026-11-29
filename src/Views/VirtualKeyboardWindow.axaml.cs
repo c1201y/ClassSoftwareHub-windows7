@@ -303,10 +303,6 @@ public sealed partial class VirtualKeyboardWindow : Window
         try { BackdropTheme.Apply(this, Root, "acrylic", alphaCorners: true); } catch { }
         _frame?.RefreshFrame("虚拟键盘显示");
 
-        // 2026-11-29：窗口永不激活 —— 点键帽不抢前台，字符直接落到用户原来的输入框里。
-        //   （之前没加，靠"点完再把前台还回去"，连着打两个字就卡死。）
-        ApplyNoActivate(hwnd);
-
         // 显示走 SW_SHOWNOACTIVATE（不激活也不置前），摆位用 SetWindowPos(SWP_NOZORDER)（不动 Z 序），
         //    两者叠加时键盘会停在原 Z 序位置上，被全屏窗口盖住。
         //    XAML 的 Topmost 在 Win7 上有时来不及生效（Avalonia 在窗口创建那一刻应用该属性），
@@ -618,9 +614,8 @@ public sealed partial class VirtualKeyboardWindow : Window
         // 真要送字了。
         // 顺序不能反：点我们这一下已经把前台抢过来了（没有 NOACTIVATE 就躲不掉），
         //    必须先把前台还给用户原来那个窗口，紧接着送出的键才会落到它的输入框里。
-        // 2026-11-29：窗口改成"永不激活"之后，前台一直是用户原来的窗口，
-        //   这里**不再**调 SetForegroundWindow —— 之前每按一个键都切一次前台，
-        //   连着打两个字就会卡死（切焦点 + SendInput 互相等）。
+        if (!RestoreTarget() && _restoreWarnings++ == 0)
+            VkbdLog.Write("⚠️ 还前台没成功，这一下可能没送进输入框");
 
         var shifted = _shift || (_caps && KeyCode.IsLetter(def.Vk)) || def.Shifted;
         var modifier = _stickyMod;
@@ -634,42 +629,6 @@ public sealed partial class VirtualKeyboardWindow : Window
         _stickyMod = 0;
         _shift = false;
         RefreshCaptions();
-    }
-
-
-    // ── 永不激活（2026-11-29）────────────────────────────────
-    private Win32Properties.CustomWndProcHookCallback? _noActivateHook;
-
-    private void ApplyNoActivate(IntPtr hwnd)
-    {
-        try
-        {
-            if (hwnd != IntPtr.Zero)
-            {
-                var ex = NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
-                ex |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW;
-                _ = NativeMethodsEx.SetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE, new IntPtr(ex));
-            }
-
-            _noActivateHook ??= OnNoActivateWndProc;
-            try { Win32Properties.RemoveWndProcHookCallback(this, _noActivateHook); } catch { }
-            Win32Properties.AddWndProcHookCallback(this, _noActivateHook);
-        }
-        catch (Exception ex2)
-        {
-            VkbdLog.Write("设置不激活失败：" + ex2.Message);
-        }
-    }
-
-    /// <summary>拦 WM_MOUSEACTIVATE → MA_NOACTIVATE：点键帽那一瞬间窗口也不被激活。</summary>
-    private IntPtr OnNoActivateWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == 0x0021)
-        {
-            handled = true;
-            return new IntPtr(3);
-        }
-        return IntPtr.Zero;
     }
 
     // ── 前台目标跟踪 ────────────────────────────────────────
