@@ -364,6 +364,15 @@ public sealed partial class SidebarLayoutPage : PageBase
 
             // 「网格图标大小」：格子边长（dip）。老存档没有这一项 ⇒ 0，按默认 60 显示。
             // 格子正方形 ⇒ 宽高同一个值，见 ToolSidebarWindow.GridCellDip。
+            // 新加的两块 UI：列数回填 + 快捷按钮勾选
+            if (GridColsBox is not null)
+            {
+                var cols = Math.Clamp(s.SidebarGridColumns, 2, 6);
+                if (Math.Abs((double)(GridColsBox.Value ?? 4m) - cols) > 0.01) GridColsBox.Value = cols;
+            }
+            BuildQuickChoices();
+            _quickUiReady = true;
+
             if (GridCellSizeSlider is not null)
             {
                 var cell = s.SidebarGridCellSize <= 0
@@ -2240,4 +2249,256 @@ public sealed partial class SidebarLayoutPage : PageBase
         App.Settings.Save();
         RefreshShotDir();
     }
+
+    // ── 网格列数 / 布局切换 / 快捷按钮（2026-11-29）────────────────────
+
+    private static readonly (string Id, string Name)[] QuickActions =
+    {
+        ("fold", "收起"), ("pin", "常驻"), ("hide", "隐藏"), ("openapp", "打开应用"),
+        ("shutdown", "关机"), ("lock", "锁定"), ("restart", "重启"),
+    };
+
+    /// <summary>候选 = 固定动作 + 侧栏里的所有模块（2026-11-29：用户要能加任意组件）。</summary>
+    private static IEnumerable<(string Id, string Name)> QuickCandidates()
+    {
+        foreach (var a in QuickActions) yield return a;
+        foreach (var m in Data.SidebarModules.All)
+            yield return (m.Id, Data.SidebarModule.LabelOf(m));
+    }
+
+    private bool _quickUiReady;
+
+    private void GridCols_ValueChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        if (!_quickUiReady || GridColsBox is null) return;
+        var v = (int)Math.Clamp((double)(GridColsBox.Value ?? 4m), 2, 6);
+        App.Settings.Current.SidebarGridColumns = v;
+        App.Settings.Save();
+        try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
+    }
+
+    private void TogglePanelStyle_Click(object? sender, RoutedEventArgs e)
+    {
+        var s2 = App.Settings.Current;
+        s2.SidebarPanelStyle = string.Equals(s2.SidebarPanelStyle, "grid", StringComparison.OrdinalIgnoreCase) ? "classic" : "grid";
+        App.Settings.Save();
+        try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
+        ClassSoftwareHub.Desktop.Core.AppLog.Info("sidebar", "布局切换｜样式=" + s2.SidebarPanelStyle);
+    }
+
+    /// <summary>
+    /// 快捷入口改成"点开弹窗选"（2026-11-29）：这里只刷新一句摘要。
+    /// </summary>
+    private void BuildQuickChoices()
+    {
+        try
+        {
+            if (QuickSummaryText is null) return;
+            var ids = (App.Settings.Current.SidebarQuickButtons ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
+            if (ids.Count == 0)
+            {
+                QuickSummaryText.Text = "当前不显示快捷按钮。点「选择要显示的按钮…」挑几个。";
+                return;
+            }
+
+            var names = ids.Select(id =>
+            {
+                var m2 = Data.SidebarModules.Find(id);
+                return m2 is not null ? Data.SidebarModule.LabelOf(m2) : QuickNameOf(id);
+            });
+            QuickSummaryText.Text = $"当前显示 {ids.Count} 个：" + string.Join("、", names);
+        }
+        catch { }
+    }
+
+    private static string QuickNameOf(string id)
+        => id switch
+        {
+            "fold" => "收起", "pin" => "常驻", "hide" => "隐藏", "openapp" => "打开应用",
+            "shutdown" => "关机", "lock" => "锁定", "restart" => "重启", _ => id,
+        };
+
+    /// <summary>弹出选择窗：所有组件平铺成卡片，点一下选中/取消，点确定落盘。</summary>
+    private async void QuickPick_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picked = new HashSet<string>((App.Settings.Current.SidebarQuickButtons ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim().ToLowerInvariant()));
+
+            var list = new StackPanel { Spacing = 8, Margin = new Thickness(18, 12, 18, 12) };
+            var all = QuickCandidates().ToList();
+            for (var i = 0; i < all.Count; i += 2)
+            {
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
+                for (var c = 0; c < 2 && i + c < all.Count; c++)
+                {
+                    var (id, name) = all[i + c];
+                    var mod = Data.SidebarModules.Find(id);
+                    var glyph = mod?.Glyph ?? QuickGlyphFor(id);
+                    var hint = mod?.Hint ?? "侧栏固定动作";
+                    var card = BuildChoiceCard(id, name, hint, glyph, picked.Contains(id));
+                    card.PointerPressed += (_, ev) =>
+                    {
+                        if (picked.Contains(id)) picked.Remove(id); else picked.Add(id);
+                        var on = picked.Contains(id);
+                        card.Background = on ? Br("ModCardBg") : Brushes.Transparent;
+                        if (card.Child is Grid g0 && g0.Children.Count > 2 && g0.Children[2] is FontIcon badge)
+                        {
+                            badge.Glyph = on ? "\uE73E" : "\uE710";
+                            badge.Opacity = on ? 0.9 : 0.6;
+                        }
+                        ev.Handled = true;
+                    };
+                    Grid.SetColumn(card, c);
+                    card.Margin = c == 0 ? new Thickness(0, 0, 6, 0) : new Thickness(6, 0, 0, 0);
+                    row.Children.Add(card);
+                }
+                list.Children.Add(row);
+            }
+
+            var win = new Window
+            {
+                Title = "选择快捷按钮",
+                Width = 620,
+                Height = 560,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            };
+
+            var ok = new Button { Content = "确定", Padding = new Thickness(18, 6, 18, 6) };
+            var cancel = new Button { Content = "取消", Padding = new Thickness(18, 6, 18, 6), Margin = new Thickness(8, 0, 0, 0) };
+            var bar = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(18, 0, 18, 14),
+                Spacing = 8,
+                Children = { cancel, ok },
+            };
+            var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var root = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(bar, Dock.Bottom);
+            root.Children.Add(bar);
+            root.Children.Add(scroll);
+            win.Content = root;
+
+            cancel.Click += (_, __) => win.Close();
+            ok.Click += (_, __) =>
+            {
+                var ordered = QuickCandidates().Select(c => c.Id).Where(picked.Contains).ToList();
+                App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+                App.Settings.Save();
+                try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
+                win.Close();
+            };
+
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            if (owner is not null) await win.ShowDialog(owner); else win.Show();
+            BuildQuickChoices();
+        }
+        catch (Exception ex)
+        {
+            ClassSoftwareHub.Desktop.Core.AppLog.Catch("sidebar", "打开快捷按钮选择", ex, Core.LogLevel.Debug);
+        }
+    }
+
+    /// <summary>一张"可选卡片"：外观与模块库卡片一致，右侧显示 对勾/加号。</summary>
+    private Border BuildChoiceCard(string id, string name, string hint, string glyph, bool on)
+    {
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontSize = 14.5,
+            FontWeight = FontWeight.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = hint,
+            FontSize = 11.5,
+            Opacity = 0.65,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        grid.Children.Add(new FontIcon { Glyph = glyph, FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
+        text.Margin = new Thickness(12, 0, 0, 0);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var badge = new FontIcon
+        {
+            Glyph = on ? "\uE73E" : "\uE710",
+            FontSize = 13,
+            Opacity = on ? 0.9 : 0.6,
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(badge, 2);
+        grid.Children.Add(badge);
+
+        var card = new Border
+        {
+            Height = 66,
+            Padding = new Thickness(14, 0, 14, 0),
+            Background = on ? Br("ModCardBg") : Brushes.Transparent,
+            BorderBrush = Br("ModCardStroke"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Tag = id,
+            Child = grid,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        card.PointerPressed += (_, e) => { ToggleQuick(id); e.Handled = true; };
+        return card;
+    }
+
+    private void ToggleQuick(string id)
+    {
+        var set = (App.Settings.Current.SidebarQuickButtons ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim().ToLowerInvariant())
+            .ToList();
+
+        if (set.Contains(id)) set.Remove(id); else set.Add(id);
+
+        var ordered = QuickCandidates().Select(c => c.Id).Where(set.Contains).ToList();
+        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+        App.Settings.Save();
+        try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
+        BuildQuickChoices();
+    }
+
+
+
+
+    private static string QuickGlyphFor(string id)
+        => id switch
+        {
+            "fold" => "\uE76B",
+            "pin" => "\uE718",
+            "hide" => "\uED1A",
+            "openapp" => "\uE80F",
+            "shutdown" => "\uE7E8",
+            "lock" => "\uE72E",
+            "restart" => "\uE72C",
+            _ => "\uE10C",
+        };
+
+    private static (string Glyph, string Name, string Id) QuickButtonSpecForPreview(string id)
+        => id switch
+        {
+            "fold" => ("‹", "收起", id),
+            "pin" => ("⊕", "常驻", id),
+            "hide" => ("⊘", "隐藏", id),
+            "openapp" => ("⌂", "打开应用", id),
+            "shutdown" => ("⏻", "关机", id),
+            "lock" => ("🔒", "锁定", id),
+            "restart" => ("↻", "重启", id),
+            _ => ("·", "", id),
+        };
+
 }

@@ -121,8 +121,8 @@
                 <!-- 主体：左课件库 / 右详情。 -->
                 <Grid Grid.Row="1" ColumnDefinitions="320,17,*" Margin="24,0,24,0">
 
-                    <Border Grid.Column="0"
-                            Background="{DynamicResource PanelCardBrush}"
+                    <Border Grid.Column="0" x:Name="DeckCard"
+                            Background="#F7FFFFFF"
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
@@ -234,8 +234,8 @@
                             HorizontalAlignment="Center"
                             Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-                    <Border Grid.Column="2"
-                            Background="{DynamicResource PanelCardBrush}"
+                    <Border Grid.Column="2" x:Name="DetailCard"
+                            Background="#F7FFFFFF"
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
@@ -489,259 +489,18 @@
                     </ui:SettingsCard>
 
                     <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="卡片外观" />
+                    <TextBlock Classes="settings-group" Text="外观" />
 
-                    <ui:SettingsCard Header="跟随软件主题"
-                                               Description="{Binding Appearance.ThemeSummary}">
+                    <!-- 2026-11-29（用户：把部分工具设置移到全局设置）：
+                         卡片底色/不透明度/圆角/大小、控制面板底色这些外观项已并入「设置 → 外观」，
+                         这里只留一个入口，避免同一样东西两处能改。 -->
+                    <ui:SettingsCard Header="外观已并入全局设置"
+                                               Description="背景图、卡片不透明度、圆角、大小都在「设置 → 外观」里统一调，改完这里会立刻跟着变。">
                         <ui:SettingsCard.Footer>
-                            <ToggleSwitch x:Name="FollowThemeToggle"
-                                          VerticalAlignment="Center"
-                                          IsChecked="{Binding Settings.FollowAppTheme, Mode=TwoWay}" />
+                            <Button Content="打开 设置 → 外观" Click="OnOpenGlobalAppearance"
+                                    VerticalAlignment="Center" />
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="强调色"
-                                               Description="页码和“点这里跳过去”用的颜色。"
-                                               IsVisible="{Binding !Settings.FollowAppTheme}">
-                        <ui:SettingsCard.Footer>
-                            <ColorPicker VerticalAlignment="Center"
-                                         Color="{Binding Appearance.AccentColor, Mode=TwoWay}" />
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="卡片底色"
-                                               Description="默认用软件界面的底色。"
-                                               IsVisible="{Binding !Settings.FollowAppTheme}">
-                        <ui:SettingsCard.Footer>
-                            <ColorPicker VerticalAlignment="Center"
-                                         Color="{Binding Appearance.BackgroundColor, Mode=TwoWay}" />
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="不透明度"
-                                               Description="100% = 与软件界面一样透（跟随主题时）；太高挡课件，太低看不清字。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="OpacitySlider"
-                                        Width="180" Minimum="20" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CardOpacityPercent, Mode=TwoWay}" />
-                                <!-- 默认 90%（Core\SyncSettings.cs 的 cardOpacityPercent） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=OpacitySlider, Converter={StaticResource DefaultMark}, ConverterParameter='20,100,90'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="圆角"
-                                               Description="0 = 直角，24 = 很圆；跟随主题时用软件的圆角设置。">
-                        <ui:SettingsCard.Footer>
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Grid VerticalAlignment="Center">
-                                    <Slider x:Name="CornerRadiusSlider" Width="170" Minimum="0" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True"
-                                            VerticalAlignment="Center"
-                                            Value="{Binding Appearance.CornerRadius, Mode=TwoWay}" />
-                                    <!-- 默认 10（Core\Appearance.cs 里 CardCornerRadius < 0 时的实际生效值） -->
-                                    <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                            IsHitTestVisible="False"
-                                            Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                            Margin="{Binding Bounds.Width, ElementName=CornerRadiusSlider, Converter={StaticResource DefaultMark}, ConverterParameter='0,24,10'}" />
-                                </Grid>
-                                <ToggleSwitch VerticalAlignment="Center" OnContent="自定义" OffContent="跟随"
-                                              IsChecked="{Binding Appearance.CustomRadius, Mode=TwoWay}" />
-                            </StackPanel>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="大小"
-                                               Description="整张卡片的缩放倍数。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="CardScaleSlider" Width="180" Minimum="0.6" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CardScale, Mode=TwoWay}" />
-                                <!-- 默认 1.00（Core\SyncSettings.cs 的 cardScale） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=CardScaleSlider, Converter={StaticResource DefaultMark}, ConverterParameter='0.6,2,1'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="字号微调"
-                                               Description="在软件默认字号基础上加减。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="CardFontSizeSlider" Width="180" Minimum="-4" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CardFontSizeDelta, Mode=TwoWay}" />
-                                <!-- 默认 0（Core\SyncSettings.cs 的 cardFontSizeDelta） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=CardFontSizeSlider, Converter={StaticResource DefaultMark}, ConverterParameter='-4,12,0'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="贴哪一边"
-                                               Description="默认右边，和软件主界面同侧。">
-                        <ui:SettingsCard.Footer>
-                            <!-- 2026-10-31 任务B：选项改成数据驱动（Settings.CardSideOptions），
-                                 默认那一项（右边）后面补一个强调色「（推荐）」。 -->
-                            <ComboBox x:Name="SideCombo"
-                                      MinWidth="120"
-                                      ItemsSource="{Binding Settings.CardSideOptions}"
-                                      SelectedIndex="{Binding Appearance.SideIndex, Mode=TwoWay}"
-                                      HorizontalContentAlignment="Left">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="core:ChoiceOption" x:CompileBindings="True">
-                                        <StackPanel Orientation="Horizontal" Spacing="2">
-                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
-                                            <TextBlock Text="（推荐）"
-                                                       VerticalAlignment="Center"
-                                                       IsVisible="{Binding IsDefault}"
-                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="垂直位置"
-                                               Description="0 = 贴屏幕顶部，50 = 居中，100 = 贴底部。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="CardVerticalSlider" Width="180" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CardVerticalPercent, Mode=TwoWay}" />
-                                <!-- 默认 50（Core\SyncSettings.cs 的 cardVerticalPercent） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=CardVerticalSlider, Converter={StaticResource DefaultMark}, ConverterParameter='0,100,50'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <ui:SettingsCard Header="收起标签宽度"
-                                               Description="缩起来之后露在屏幕边缘的那一条有多宽（像素）。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="CollapsedTabWidthSlider" Width="180" Minimum="16" Maximum="96" TickFrequency="2" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CollapsedTabWidth, Mode=TwoWay}" />
-                                <!-- 默认 32（Core\SyncSettings.cs 的 collapsedTabWidth） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=CollapsedTabWidthSlider, Converter={StaticResource DefaultMark}, ConverterParameter='16,96,32'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <!-- 2026-10-24 23:06 老师要求：缩成药丸后默认长一点，长度也要能改。
-                         宽度是"露在屏幕边缘那一条有多宽"，长度是"沿屏幕边缘方向有多长"，
-                         两个方向分开调，别混在一起。 -->
-                    <ui:SettingsCard Header="收起药丸的长度"
-                                               Description="缩成药丸后沿屏幕边缘那一向有多长（像素）。">
-                        <ui:SettingsCard.Footer>
-                            <NumericUpDown Width="140" Minimum="96" Maximum="480" Increment="8"
-                                           VerticalAlignment="Center"
-                                           Value="{Binding Settings.CollapsedTabLength, Mode=TwoWay}" />
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <!-- 药丸里的两行页码在 50% 透明下看不清，所以药丸单独给一档透明度。 -->
-                    <ui:SettingsCard Header="收起药丸的透明度"
-                                               Description="缩成药丸后这一条的透明程度（100% 完全不透明）。里面有两行页码，太透会看不清。">
-                        <ui:SettingsCard.Footer>
-                            <Grid VerticalAlignment="Center">
-                                <Slider x:Name="CollapsedTabOpacitySlider" Width="180" Minimum="30" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Value="{Binding Settings.CollapsedTabOpacityPercent, Mode=TwoWay}" />
-                                <!-- 默认 80%（Core\SyncSettings.cs 的 collapsedTabOpacityPercent） -->
-                                <Border Width="2" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False"
-                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                        Margin="{Binding Bounds.Width, ElementName=CollapsedTabOpacitySlider, Converter={StaticResource DefaultMark}, ConverterParameter='30,100,80'}" />
-                            </Grid>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <!-- 2026-10-25 用户第 9 条：「药丸不是有个进度条吗，每科改颜色，设置可以调每科对应的颜色」。
-                         科目名照课表写法；表里没配到的科目用软件主题强调色。 -->
-                    <ui:SettingsCard Header="各科目进度条颜色"
-                                               Description="药丸（收起态）里那道竖进度条按当前课件的科目上色。表里没配到的科目用主题强调色。"
-                                               IsExpanded="True">
-                        <StackPanel Spacing="8" Margin="0,4,0,0">
-                            <ItemsControl x:Name="SubjectColorList" ItemsSource="{Binding Settings.SubjectColors}">
-                                <ItemsControl.ItemTemplate>
-                                    <!-- 理由同上：Options 是 internal，只有编译期绑定看得到。 -->
-                                    <DataTemplate x:DataType="core:SubjectColor" x:CompileBindings="True">
-                                        <Grid ColumnDefinitions="150,Auto,Auto" Margin="0,0,0,6">
-                                            <ComboBox Grid.Column="0" Margin="0,0,8,0"
-                                                      IsVisible="{Binding UseDropdown}"
-                                                      ItemsSource="{Binding Options}"
-                                                      SelectedItem="{Binding Subject, Mode=TwoWay}"
-                                                      PlaceholderText="语文"
-                                                      HorizontalAlignment="Stretch" />
-                                            <TextBox Grid.Column="0" Margin="0,0,8,0"
-                                                     IsVisible="{Binding UseTextBox}"
-                                                     Watermark="语文"
-                                                     Text="{Binding Subject, Mode=TwoWay}" />
-                                            <ColorPicker Grid.Column="1" Width="120" Height="32"
-                                                         VerticalAlignment="Center"
-                                                         BorderBrush="#33000000" BorderThickness="1"
-                                                         IsAlphaVisible="False"
-                                                         Color="{Binding Color, Mode=TwoWay, Converter={StaticResource HexColor}}" />
-                                            <Button Grid.Column="2" Margin="8,0,0,0" Content="删除"
-                                                    Tag="{Binding}" Click="OnRemoveSubjectColor" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button Content="添加一行" Click="OnAddSubjectColor" />
-                                <Button Content="恢复预设色" Click="OnResetSubjectColors" />
-                                <TextBlock VerticalAlignment="Center"
-                                           Text="表里没有的科目用主题强调色。"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </ui:SettingsCard>
-
-                    <!-- 同一个要求的另一半：面板不要亚克力，直接上实色，颜色归老师管。
-                         8 位写法是 #AARRGGBB（Alpha 在前，和 Avalonia 自己的颜色口径一致）。 -->
-                    <ui:SettingsCard Header="控制面板底色"
-                                               Description="点齿轮打开的面板底色，默认纯白 #FFFFFFFF。">
-                        <ui:SettingsCard.Footer>
-                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <ColorPicker Width="140" Height="32"
-                                             VerticalAlignment="Center"
-                                             BorderBrush="#33000000" BorderThickness="1"
-                                             IsAlphaVisible="True"
-                                             Color="{Binding Settings.PanelBackgroundColor, Mode=TwoWay, Converter={StaticResource HexColor}}" />
-                                <!-- 把存下来的原样显示出来：老师能确认自己填的串到底被存成了什么，
-                                     也看得出 6 位和 8 位的区别。 -->
-                                <TextBlock VerticalAlignment="Center"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding Settings.PanelBackgroundColor}" />
-                            </StackPanel>
-                        </ui:SettingsCard.Footer>
-                    </ui:SettingsCard>
-
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Text="{Binding Appearance.CardSummary}" TextWrapping="Wrap"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Margin="0,10,0,0" />
 
                     <Separator Margin="0,16,0,4" />
                     <ui:SettingsCard Header="高级选项"
@@ -1223,7 +982,7 @@
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
                     <Border Margin="0,20,0,0"
-                            Background="{DynamicResource PanelCardBrush}"
+                            Background="#F7FFFFFF"
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             CornerRadius="8"

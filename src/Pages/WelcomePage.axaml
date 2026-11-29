@@ -125,27 +125,38 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <!-- 标题 + 「换一批」：按钮紧贴标题右侧（2026-11-28 用户要求） -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
                     <TextBlock Text="推荐应用" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="换一批" Click="Recommend_Reroll"
-                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                    <Button Content="换一批" Click="Recommend_Reroll" VerticalAlignment="Center"
                             Background="Transparent" BorderThickness="0" Padding="8,2"
-                            FontSize="12" Opacity="0.7" />
-                </Grid>
-
+                            FontSize="13" Opacity="0.7" />
+                </StackPanel>
                 <Border Grid.Row="1" x:Name="RecommendViewport" HorizontalAlignment="Stretch"
-                        MaxWidth="960" VerticalAlignment="Top" Background="Transparent"
+                        MaxWidth="1280" VerticalAlignment="Top" Background="Transparent"
+                        PointerWheelChanged="Recommend_Wheel"
                         PointerEntered="Recommend_PointerEntered" PointerExited="Recommend_PointerExited">
-                    <StackPanel x:Name="RecommendStrip" Orientation="Horizontal" Spacing="12"
-                                HorizontalAlignment="Left" VerticalAlignment="Top">
-                        <StackPanel.RenderTransform>
-                            <TranslateTransform />
-                        </StackPanel.RenderTransform>
-                    </StackPanel>
+                    <Grid ColumnDefinitions="*,132">
+                        <StackPanel Grid.Column="0" x:Name="RecommendStrip" Orientation="Horizontal" Spacing="12"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <StackPanel.RenderTransform>
+                                <TranslateTransform />
+                            </StackPanel.RenderTransform>
+                        </StackPanel>
+
+                        <!-- 滚到最右停 10 秒时出现；平时不占位（列宽固定，条不会重新排） -->
+                        <Button Grid.Column="1" x:Name="RecommendMore" Click="Recommend_More_Click"
+                                IsVisible="False" Margin="12,0,0,0" HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch" CornerRadius="10"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                FontSize="13">
+                            <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                <fa:FontIcon Glyph="&#xE71E;" FontSize="18" HorizontalAlignment="Center" />
+                                <TextBlock Text="更多应用" HorizontalAlignment="Center" />
+                                <TextBlock Text="软件下载" FontSize="11" Opacity="0.7" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </Border>
             </Grid>
 

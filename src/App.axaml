@@ -202,7 +202,7 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- 自建 SettingsCard（FA 没有这个控件）—— 设置页 / 虚拟键盘页共用 -->
+                <!-- 自建 SettingsCard（FA 没有这个控件）—— 设置页共用 -->
                 <ResourceInclude Source="avares://ClassSoftwareHub/Views/SettingsCard.axaml" />
             </ResourceDictionary.MergedDictionaries>
 

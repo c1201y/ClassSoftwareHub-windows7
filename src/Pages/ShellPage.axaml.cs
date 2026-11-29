@@ -829,7 +829,6 @@ public sealed partial class ShellPage : PageBase
             "MachineCheckPage" => "machinecheck",
             "EasiNoteGuardPage" => "easiguard",
             "ProcessGuardPage" => "procguard",
-            "VirtualKeyboardPage" => "virtualkeyboard",
             "ExperimentalPage" => "experimental",
             "ChangelogPage" => "changelog",
             "SettingsPage" => "settings",
@@ -1333,7 +1332,6 @@ public sealed partial class ShellPage : PageBase
                 ContentFrame.Navigate(typeof(ProcessGuardPage));
                 return;
             case "virtualkeyboard":
-                ContentFrame.Navigate(typeof(VirtualKeyboardPage));
                 return;
             case "autoshutdown":
                 ContentFrame.Navigate(typeof(AutoShutdownPage));

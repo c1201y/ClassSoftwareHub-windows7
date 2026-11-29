@@ -105,6 +105,7 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
 
             GroupList.ItemsSource = groups;
             ApplyPanelBackground();
+            ApplyCardBrushes();
             DetailPanel.IsVisible = false;
             EmptyPanel.IsVisible = true;
             JumpButton.IsEnabled = false;
@@ -165,6 +166,19 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             ApplyPanelBackground();
         }
 
+        /// <summary>「外观已并入全局设置」那个按钮：跳到 设置 → 外观 分组。</summary>
+        private void OnOpenGlobalAppearance(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                App.MainWindow?.Shell.NavigateToSettings("appearance");
+            }
+            catch (Exception ex)
+            {
+                try { Core.AppLog.Catch("ppt-resume", "打开全局外观设置", ex, Core.LogLevel.Debug); } catch { }
+            }
+        }
+
         internal void ApplyPanelBackground()
         {
             // 2026-11-27：老存档里存的纯实白 #FFFFFFFF 会把窗口材质/自定义背景图整块盖住，
@@ -206,6 +220,27 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
                 }
             }
         }
+
+        /// <summary>
+        /// 两块卡片的底色（左课件库 / 右详情）。
+        /// 2026-11-29：原来用 <c>{DynamicResource PanelCardBrush}</c>，在面板这个 ThemeVariantScope 里解析不到，
+        /// 右卡直接透出背景照片，文字压在图上很难看。改成代码按当前主题直接给色，稳定可预期。
+        /// </summary>
+        private void ApplyCardBrushes()
+        {
+        try
+        {
+            var dark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
+            var brush = new SolidColorBrush(dark
+                ? Color.FromArgb(0xF2, 0x1E, 0x1E, 0x1E)
+                : Color.FromArgb(0xF7, 0xFF, 0xFF, 0xFF));
+            if (DeckCard is not null) DeckCard.Background = brush;
+            if (DetailCard is not null) DetailCard.Background = brush;
+        }
+        catch { }
+        }
+
+
 
         /// <summary>
         /// 强迫一次资源重解析，让跟随主题的资源画刷按当前变体重算。
@@ -1765,4 +1800,5 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             try { settings.LogSink?.Invoke("panel: " + message); } catch { }
         }
     }
+
 }

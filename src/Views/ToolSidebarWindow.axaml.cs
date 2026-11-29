@@ -700,6 +700,22 @@ public sealed partial class ToolSidebarWindow : Window
     /// <summary>设置里的开关/边选项变了：开就显示、关就藏起来；边变了重新贴过去。</summary>
     /// <param name="ratioEdge">换边时：需要在建/取实例瞬间就吃到的沿边比例的那条边。</param>
     /// <param name="ratio">与 <paramref name="ratioEdge"/> 配套的比例值。</param>
+
+    /// <summary>设置改完之后统一刷一遍：样式视图（含快捷行）+ 尺寸。</summary>
+    private void RefreshAfterSettings()
+    {
+        try
+        {
+            SyncStyleViews();
+            ApplySize();
+            MoveToEdge();
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("sidebar", "刷新设置后的视图", ex, Core.LogLevel.Debug);
+        }
+    }
+
     public static void ApplySetting(string? ratioEdge = null, double ratio = -1)
     {
         if (!App.Settings.Current.SidebarEnabled) { HideSidebarOnly(); return; }
@@ -707,6 +723,7 @@ public sealed partial class ToolSidebarWindow : Window
         {
             w.Present();
             w.SnapToSetting();
+            w.RefreshAfterSettings();
         }
         ApplyTopmostSetting();
     }
@@ -847,7 +864,7 @@ public sealed partial class ToolSidebarWindow : Window
     }
 
     /// <summary>一页几列：贴左右边 4 列、贴上下边 8 列（横条宽，一行铺开才不浪费）。</summary>
-    private int GridCols => IsFlat ? GridColsFlat : GridColsSide;
+    private int GridCols => IsFlat ? GridColsFlat : Math.Clamp(App.Settings.Current.SidebarGridColumns, 2, 6);
 
     /// <summary>一页几行。</summary>
     private int GridRows => IsFlat ? GridRowsFlat : GridRowsSide;
@@ -1791,6 +1808,13 @@ public sealed partial class ToolSidebarWindow : Window
                 else _gridPinIcon.ClearValue(FontIcon.ForegroundProperty);   // 回到主题画刷，深浅色都对
             }
 
+            if (_quickPinIcon is not null)
+            {
+                _quickPinIcon.Glyph = pinned ? "\uE840" : "\uE718";
+                if (pinned) _quickPinIcon.Foreground = new SolidColorBrush(AccentColor());
+                else _quickPinIcon.ClearValue(FontIcon.ForegroundProperty);
+            }
+
             if (PinButton is not null)
                 ToolTip.SetTip(PinButton, pinned
                     ? "常驻中：展开后不会自动收起（再点一下松开）"
@@ -1817,26 +1841,6 @@ public sealed partial class ToolSidebarWindow : Window
         return Color.FromArgb(255, 0, 120, 212);
     }
 
-    /// <summary>
-    /// 位置复原：沿边居中；两种模式都顺便把边退回默认的那条。
-    /// 双边模式（both）下**不改边** —— 它没有"哪一条边"的概念，保持两条并一起摆正。
-    /// </summary>
-    private void Reset_Click(object? sender, RoutedEventArgs e)
-    {
-        if (!IsDual)
-        {
-            if (IsFreeMode) App.Settings.Current.SidebarFreeEdge = "right";
-            else App.Settings.Current.SidebarEdge = "right";
-        }
-
-        App.Settings.Current.SidebarPosRatio = -1;
-        App.Settings.Save();
-
-        // 边可能变了 → 得走 ApplySetting()（按新设置重建实例集合），不能只 SnapToSetting()
-        ApplySetting();
-        Partner()?.SnapToSetting();
-        Touch();
-    }
 
     /// <summary>隐藏：收起悬浮窗和附属工具；下次启动仍按启用设置自动打开。</summary>
     private void Hide_Click(object? sender, RoutedEventArgs e) => HideSidebar();
@@ -1926,6 +1930,7 @@ public sealed partial class ToolSidebarWindow : Window
             ApplySize();
             MoveToEdge();
             ApplyCornerRadius();
+            BuildQuickBar();
         }
         catch (Exception ex)
         {
@@ -1943,6 +1948,197 @@ public sealed partial class ToolSidebarWindow : Window
     ///    可见的那块盖住另一块。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 标题行那颗「&lt;」：在「竖排列表」和「网格」之间切换（对应设置项 SidebarPanelStyle）。
+    /// 2026-11-29：竖排工具一多就得滚动，用户要求给个一键切换。
+    /// </summary>
+    private void StyleToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var toGrid = !UseGridStyle;
+            App.Settings.Current.SidebarPanelStyle = toGrid ? "grid" : "classic";
+            App.Settings.Save();
+            SyncStyleViews();
+            UpdateStyleToggleIcon();
+
+            // 样式变了窗口宽高也得跟着变（网格是 3 列，比竖排宽），否则格子会挤在一起。
+            ApplySize();
+            MoveToEdge();
+            ApplyCornerRadius();
+            Core.AppLog.Info("sidebar", "展开样式切换｜样式=" + (toGrid ? "grid" : "classic"));
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("sidebar", "切换展开样式", ex, Core.LogLevel.Debug);
+        }
+    }
+
+    /// <summary>「&lt;」在竖排时指向网格、在网格时指回竖排。</summary>
+    private void UpdateStyleToggleIcon()
+    {
+        try
+        {
+            if (StyleToggleIcon is null) return;
+            StyleToggleIcon.Glyph = UseGridStyle ? "\uE76B" : "\uE76B";
+            if (StyleToggleButton is not null)
+                Avalonia.Controls.ToolTip.SetTip(StyleToggleButton, UseGridStyle ? "切回竖排列表" : "切换成网格");
+        }
+        catch { }
+    }
+
+
+    /// <summary>
+    /// 网格样式底部那行快捷按钮：按设置 <c>SidebarQuickButtons</c> 动态生成。
+    /// 2026-11-29（用户：下面这排也要能自定义）：原来是写死的四颗，现在顺序/数量都能改。
+    /// </summary>
+    private void BuildQuickBar()
+    {
+        try
+        {
+            if (QuickGrid is null || QuickBar is null) return;
+
+            var ids = (App.Settings.Current.SidebarQuickButtons ?? "")
+                .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim().ToLowerInvariant())
+                .Where(x => x.Length > 0)
+                .ToList();
+
+            QuickGrid.Children.Clear();
+            QuickGrid.ColumnDefinitions.Clear();
+
+            if (ids.Count == 0)
+            {
+                QuickBar.IsVisible = false;
+                return;
+            }
+
+            QuickBar.IsVisible = true;
+            for (var i = 0; i < ids.Count; i++)
+                QuickGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var (glyph, text, handler) = QuickButtonSpec(ids[i]);
+                if (handler is null) continue;
+
+                var icon = new FontIcon { Glyph = glyph, FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center };
+                if (ids[i] == "pin") _quickPinIcon = icon;
+
+                var btn = new Button
+                {
+                    MinWidth = 0,
+                    MinHeight = 46,
+                    Padding = new Thickness(2, 4),
+                    Margin = new Thickness(2, 0),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    Content = new StackPanel
+                    {
+                        Spacing = 2,
+                        Children =
+                        {
+                            icon,
+                            new TextBlock { Text = text, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
+                        },
+                    },
+                };
+                ToolTip.SetTip(btn, text);
+                btn.Tag = ids[i];                 // 模块类按钮靠 Tag 走 Tool_Click
+                btn.Click += handler;
+
+                Grid.SetColumn(btn, i);
+                QuickGrid.Children.Add(btn);
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("sidebar", "生成快捷按钮行", ex, Core.LogLevel.Debug);
+        }
+    }
+
+    private FontIcon? _quickPinIcon;
+
+    private (string Glyph, string Text, EventHandler<RoutedEventArgs>? Handler) QuickButtonSpec(string id)
+    {
+        // 2026-11-29（用户：快捷按钮要能加所有组件）：先按侧栏模块表查，查到就用模块自己的图标/名字，
+        // 点击等同点侧栏里那一颗（见 InvokeModule）。
+        var m = SidebarModules.Find(id);
+        if (m is not null)
+        {
+            var module = m;
+            return (module.Glyph, SidebarModule.LabelOf(module), (s2, e) => Tool_Click(s2, e));
+        }
+        return id switch
+        {
+            "fold" => ("\uE76B", "收起", (_, e) => Collapse_Click(this, e)),
+            "pin" => ("\uE718", "常驻", (_, e) => Pin_Click(this, e)),
+            "hide" => ("\uED1A", "隐藏", (_, e) => Hide_Click(this, e)),
+            "openapp" => ("\uE80F", "打开应用", (_, e) => QuickOpenApp_Click(this, e)),
+            "shutdown" => ("\uE7E8", "关机", (_, e) => QuickShutdown_Click(this, e)),
+            "lock" => ("\uE72E", "锁定", (_, e) => QuickLock_Click(this, e)),
+            "restart" => ("\uE72C", "重启", (_, e) => QuickRestart_Click(this, e)),
+            _ => ("", "", null),
+        };
+    }
+
+
+    // ── 网格样式：拉左边缘改列数（2026-11-29）──────────────────────
+    // 侧栏贴右边时，左边那条缝就是"多宽"，宽度换算成列数即时生效，
+    // 拖的过程中就能看到格子数量变化（松手不用再做别的）。
+
+    private bool _gridColDrag;
+    private const double GridColDragEdgeDip = 12;
+
+    private void GridPanel_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        try
+        {
+            if (!UseGridStyle) return;
+            var p = e.GetPosition(this);              // 窗口坐标
+            var left = GridPanel.Bounds.X - 4;         // 面板左缘（窗口坐标）
+            if (p.X > left + GridColDragEdgeDip) return;
+
+            _gridColDrag = true;
+            e.Pointer.Capture(GridPanel);
+            e.Handled = true;
+        }
+        catch { }
+    }
+
+    private void GridPanel_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_gridColDrag) return;
+        try
+        {
+            var p = e.GetPosition(this);
+            var widthDip = Math.Max(80, Bounds.Width - p.X);      // 从指针到窗口右缘 = 想要的面板宽
+            var cell = GridCellDip;
+            var target = (int)Math.Round((widthDip - 16) / cell);
+            target = Math.Clamp(target, 2, 6);
+
+            if (target != App.Settings.Current.SidebarGridColumns)
+            {
+                App.Settings.Current.SidebarGridColumns = target;
+                App.Settings.Save();
+                ApplySize();
+                RenderGridPageNow();
+                Core.AppLog.Info("sidebar", "拖拽改列数｜列=" + target + "｜宽=" + (int)widthDip + "dip");
+            }
+            e.Handled = true;
+        }
+        catch { }
+    }
+
+    private void GridPanel_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_gridColDrag) return;
+        _gridColDrag = false;
+        try { e.Pointer.Capture(null); ApplySize(); MoveToEdge(); ApplyCornerRadius(); } catch { }
+    }
+
     private void SyncStyleViews()
     {
         try
@@ -1953,6 +2149,8 @@ public sealed partial class ToolSidebarWindow : Window
             ExpandedStack.IsVisible = !grid;
 
             if (grid) RenderGridPageNow();
+            UpdateStyleToggleIcon();
+            BuildQuickBar();   // 快捷行按设置重建（原来只在改长度时才建，导致一开始是空条）
 
             // 收起样式的内芯：只有「圆角抓手」画那截 5×48，细竖线保持光溜溜（见 ApplyCollapsedGrip）。
             ApplyCollapsedGrip();
@@ -3708,7 +3906,6 @@ public sealed partial class ToolSidebarWindow : Window
             // ── 网格面板：顶条那四颗小键也按「侧边布局 → 侧边栏底部按钮」的开关逐颗显隐
             //    （两套展开样式共用同一份设置，免得"设置里关掉了、网格上还在"）。
             //    「打开应用」那颗没进来 —— 网格末尾固定补的「主页」格子干的就是同一件事。
-            if (GridResetButton is not null) GridResetButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Reset);
             if (GridHideButton is not null) GridHideButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Hide);
             if (GridPinButton is not null) GridPinButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Pin);
             if (GridFoldButton is not null) GridFoldButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Fold);
@@ -3752,7 +3949,6 @@ public sealed partial class ToolSidebarWindow : Window
 
         SetFooterButton(FoldButton, "\uE76C", "收起", flat, out _foldIcon);
         SetFooterButton(PinButton, "\uE718", "常驻", flat, out _pinIcon);
-        SetFooterButton(ResetButton, "\uE777", "位置复原", flat, out _);
         SetFooterButton(HideButton, "\uED1A", "隐藏", flat, out _);
         SetFooterImageButton(OpenAppButton, "打开应用", flat);
         UpdatePinVisual();
@@ -3860,7 +4056,6 @@ public sealed partial class ToolSidebarWindow : Window
     {
         (SidebarFooterKeys.Fold, FoldButton),
         (SidebarFooterKeys.Pin, PinButton),
-        (SidebarFooterKeys.Reset, ResetButton),
         (SidebarFooterKeys.Hide, HideButton),
         (SidebarFooterKeys.OpenApp, OpenAppButton),
     };

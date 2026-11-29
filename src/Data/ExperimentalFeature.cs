@@ -53,7 +53,7 @@ public static class ExperimentalFeatureCatalog
 {
     /// <summary>
     /// 清单。顺序与 <c>ExperimentalPage</c> 的卡片一致（新的追加在对应位置）。
-    /// ⚠️ 本移植版比上游多两项：<c>virtualkeyboard</c>（虚拟键盘）与 <c>autoshutdown</c>（自动关机）——
+    /// ⚠️ 本移植版比上游多一项：<c>autoshutdown</c>（自动关机）——
     /// 上游 dv1.1.3 把虚拟键盘换成了自动关机，本移植版按用户 2026-10-11 的决定两个都留。
     /// </summary>
     public static readonly IReadOnlyList<ExperimentalFeature> All = new List<ExperimentalFeature>
@@ -78,12 +78,6 @@ public static class ExperimentalFeatureCatalog
         },
 
         // 虚拟键盘（本移植版保留，上游已在 dv1.1.3 下线）。
-        new ExperimentalFeature
-        {
-            Id = "virtualkeyboard", Name = "虚拟键盘",
-            Desc = "自绘触屏键盘：手指点在输入框上自动弹出，外观全部使用系统控件与主题色",
-            Glyph = "\uE765", Tag = "virtualkeyboard"
-        },
 
         // 自动关机（本移植版与虚拟键盘并存，上游是替换）。
         new ExperimentalFeature

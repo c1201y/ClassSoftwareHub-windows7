@@ -659,6 +659,16 @@ public partial class App : Application
                 //    向导收尾时（EndOobeAndShowMainWindow）再交给框架并 Show。
                 if (!deferForOobe) desktop.MainWindow = MainWindow;
 
+            // 开发/自测：--panel-test 直接打开「课件续页」面板页（截图核对样式用）
+            if (Environment.GetCommandLineArgs().Any(a => a.Equals("--panel-test", StringComparison.OrdinalIgnoreCase)))
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    try { MainWindow?.Shell.NavigateToTool(typeof(Pages.Tools.PptResumePage)); }
+                    catch (Exception ex) { Core.AppLog.Catch("panel", "自测打开面板页", ex, Core.LogLevel.Debug); }
+                }, Avalonia.Threading.DispatcherPriority.Background);
+            }
+
                 Platform.PortLog.Step("App: 主窗口对象构造完成（接下来交给 Avalonia 显示）");
             }
             catch (Exception ex)
@@ -763,7 +773,6 @@ public partial class App : Application
 
         // 虚拟键盘（实验性功能）：总开关是单一的 —— 关着的时候 Start() 第一句就 return，
         // 触摸钩子、UIA 探测、注册表接管一个都不会上电（见 VirtualKeyboardService）。
-        Services.VirtualKeyboard.VirtualKeyboardService.Start();
 
         // 更新安装包自动清理：updates 目录只留最近 N 个（默认 3），更早的删掉。
         // 走后台线程，不沾首帧；新版本装完后的第一次启动正好把旧包收掉。
