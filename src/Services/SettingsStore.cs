@@ -342,7 +342,7 @@ public sealed class AppSettings
     /// 虚拟键盘面板的透明度：1 = 不透明，越小越透（0.2 起，再低就看不清键帽了）。
     /// 只有面板底色跟着变，键帽保持系统实色 —— 整块都透会把字糊掉。
     /// </summary>
-    public double VirtualKeyboardOpacity { get; set; } = 0.92;
+    public double VirtualKeyboardOpacity { get; set; } = 0.75;
 
     /// <summary>键帽文字缩放（0.8 ~ 1.3）。</summary>
     public double VirtualKeyboardFontScale { get; set; } = 1.0;
