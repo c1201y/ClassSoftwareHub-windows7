@@ -262,6 +262,13 @@
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE714;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
+
+                        <!-- 虚拟键盘（实验性）：自绘键盘，要走触摸钩子/UIA 落点判定，因此归在实验性 -->
+                        <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE765;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
                     </fa:NavigationViewItem.MenuItems>
                 </fa:NavigationViewItem>
                 <!--

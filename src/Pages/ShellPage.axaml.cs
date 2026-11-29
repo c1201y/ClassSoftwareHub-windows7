@@ -830,6 +830,7 @@ public sealed partial class ShellPage : PageBase
             "EasiNoteGuardPage" => "easiguard",
             "ProcessGuardPage" => "procguard",
             "ExperimentalPage" => "experimental",
+            "VirtualKeyboardPage" => "virtualkeyboard",
             "ChangelogPage" => "changelog",
             "SettingsPage" => "settings",
             "AboutPage" => "about",            // 自上游 dv1.2.2 移植的「关于」页

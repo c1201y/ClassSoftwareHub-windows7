@@ -371,7 +371,8 @@ public sealed partial class SidebarLayoutPage : PageBase
                 if (Math.Abs((double)(GridColsBox.Value ?? 4m) - cols) > 0.01) GridColsBox.Value = cols;
             }
             BuildQuickChoices();
-            _quickUiReady = true;
+            BuildFooterButtons();
+        _quickUiReady = true;
 
             if (GridCellSizeSlider is not null)
             {
@@ -426,11 +427,6 @@ public sealed partial class SidebarLayoutPage : PageBase
         try
         {
             // 设置里记的是"关掉的"，所以这里取反 = 开关的"显示"
-            if (FoldToggle is not null) FoldToggle.IsChecked = !hidden.Contains(SidebarFooterKeys.Fold);
-            if (PinToggle is not null) PinToggle.IsChecked = !hidden.Contains(SidebarFooterKeys.Pin);
-            if (ResetToggle is not null) ResetToggle.IsChecked = !hidden.Contains(SidebarFooterKeys.Reset);
-            if (HideToggle is not null) HideToggle.IsChecked = !hidden.Contains(SidebarFooterKeys.Hide);
-            if (OpenAppToggle is not null) OpenAppToggle.IsChecked = !hidden.Contains(SidebarFooterKeys.OpenApp);
         }
         finally { _footerSync = false; }
     }
@@ -477,25 +473,36 @@ public sealed partial class SidebarLayoutPage : PageBase
     {
         LibraryPanel.Children.Clear();
 
+        // 2026-11-29：卡片按"列宽"限死 —— 之前 star 列被卡片内容撑破，右列跑到窗口外，
+        // 把右侧「侧边栏预览」顶出去了（用户反馈的"布局乱了"就是这个）。
+        var avail = LibraryPanel.Bounds.Width > 50 ? LibraryPanel.Bounds.Width : Math.Max(320, Bounds.Width - 300);
+        var cols = 1;   // 2026-11-29：先固定单列 —— 两列时右列会压到「侧边栏预览」上，单列最稳
+        var gap = 10.0;
+        var perCol = Math.Max(200, (avail - (cols - 1) * gap) / cols);
+
         Grid? row = null;
         var col = 0;
         foreach (var m in SidebarModules.All)
         {
             if (col == 0)
             {
-                // ⚠️ 原版 ColumnSpacing=10 → 第 2 列卡片自带 10 的左边距
                 row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                for (var c = 0; c < cols; c++)
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 LibraryPanel.Children.Add(row);
             }
 
             var card = BuildLibraryCard(m, _ids.Contains(m.Id));
-            if (col == 1) card.Margin = new Thickness(10, 0, 0, 0);
+            card.MaxWidth = perCol;
+            if (col > 0) card.Margin = new Thickness(gap, 0, 0, 0);
             Grid.SetColumn(card, col);
             row!.Children.Add(card);
-            col = col == 0 ? 1 : 0;
+            col++;
+            if (col >= cols) col = 0;
         }
+
+        ClassSoftwareHub.Desktop.Core.AppLog.Info("sidebar",
+            $"布局量尺｜页面={Bounds.Width:F0}｜模块库={avail:F0}｜列数={cols}｜单卡上限={perCol:F0}｜预览={(PreviewStrip?.Bounds.Width ?? 0):F0}");
     }
 
     /// <summary>库里的卡片。可用的能拖能点；已经在侧边栏里的变灰、只做展示。</summary>
@@ -1745,19 +1752,6 @@ public sealed partial class SidebarLayoutPage : PageBase
     /// （见 <c>ToolSidebarWindow.PlannedSize</c>）。
     /// ⚠️ 原版 ToggleSwitch.IsOn → Avalonia 的 ToggleSwitch.IsChecked（bool?）。
     /// </summary>
-    private void FooterItem_Toggled(object? sender, RoutedEventArgs e)
-    {
-        if (_footerSync) return;                                     // 是 Refresh 同步过来的回声，不是用户拨的
-        if (sender is not ToggleSwitch t || t.Tag is not string key) return;
-
-        var hidden = (App.Settings.Current.SidebarFooterHidden ?? Array.Empty<string>()).ToList();
-        if (t.IsChecked == true) hidden.Remove(key);
-        else if (!hidden.Contains(key)) hidden.Add(key);
-
-        App.Settings.Current.SidebarFooterHidden = hidden.ToArray();
-        App.Settings.Save();
-        ToolSidebarWindow.ApplyFooterSetting();
-    }
 
     // ── 常用工具 / 侧边栏开关 ─────────────────────────────────────────────
     // 2026-10-07 从「设置 → 常用工具」整块搬来（上游 2026-10-01 的改动：浮窗置顶 / 屏幕边缘侧边栏 /
@@ -2289,6 +2283,86 @@ public sealed partial class SidebarLayoutPage : PageBase
     /// <summary>
     /// 快捷入口改成"点开弹窗选"（2026-11-29）：这里只刷新一句摘要。
     /// </summary>
+    private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e) => BuildLibrary();
+
+
+    // ── 「侧边栏底部按钮」改成所有组件都能加（2026-11-29）──────────────
+    // 数据源和快捷行是同一份 SidebarQuickButtons：这里勾上就等于加到快捷行，取消就移出。
+
+    private void BuildFooterButtons()
+    {
+        try
+        {
+            if (FooterButtonsHost is null) return;
+            FooterButtonsHost.Children.Clear();
+
+            var set = (App.Settings.Current.SidebarQuickButtons ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim().ToLowerInvariant())
+                .ToHashSet();
+
+            foreach (var (id, name) in QuickCandidates())
+            {
+                var mod = Data.SidebarModules.Find(id);
+                var glyph = mod?.Glyph ?? QuickGlyphFor(id);
+                var hint = mod?.Hint ?? "侧边栏固定动作";
+                var on = set.Contains(id);
+
+                var icon = new FontIcon { Glyph = glyph, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+                var title = new TextBlock { Text = name, FontSize = 14, FontWeight = FontWeight.SemiBold };
+                var desc = new TextBlock { Text = hint, FontSize = 11.5, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
+                var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+                text.Children.Add(title);
+                text.Children.Add(desc);
+
+                var sw = new ToggleSwitch { Tag = id, IsChecked = on, OnContent = "显示", OffContent = "隐藏", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+                sw.IsCheckedChanged += (sender, e) =>
+                {
+                    if (sender is not ToggleSwitch t || t.Tag is not string tid) return;
+                    SetQuickMember(tid, t.IsChecked == true);
+                };
+
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+                grid.Children.Add(icon);
+                Grid.SetColumn(text, 1);
+                grid.Children.Add(text);
+                Grid.SetColumn(sw, 2);
+                grid.Children.Add(sw);
+
+                FooterButtonsHost.Children.Add(new Border
+                {
+                    Padding = new Thickness(16, 10, 16, 10),
+                    CornerRadius = new CornerRadius(8),
+                    Background = Br("ModCardBg"),
+                    BorderBrush = Br("ModCardStroke"),
+                    BorderThickness = new Thickness(1),
+                    Child = grid,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            ClassSoftwareHub.Desktop.Core.AppLog.Catch("sidebar", "生成底部按钮列表", ex, Core.LogLevel.Debug);
+        }
+    }
+
+    /// <summary>把某个 id 加入/移出快捷行（写设置 + 刷侧栏 + 刷列表）。</summary>
+    private void SetQuickMember(string id, bool on)
+    {
+        var set = (App.Settings.Current.SidebarQuickButtons ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim().ToLowerInvariant()).ToList();
+
+        if (on) { if (!set.Contains(id)) set.Add(id); }
+        else set.Remove(id);
+
+        var ordered = QuickCandidates().Select(c => c.Id).Where(set.Contains).ToList();
+        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+        App.Settings.Save();
+        try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
+        BuildQuickChoices();
+    }
+
     private void BuildQuickChoices()
     {
         try

@@ -771,6 +771,9 @@ public partial class App : Application
         Services.CacheHome.Start();
         Services.LogHome.Start();
 
+        // 虚拟键盘（实验性功能）：总开关单一，关着时 Start() 第一句就 return。
+        Services.VirtualKeyboard.VirtualKeyboardService.Start();
+
         // 虚拟键盘（实验性功能）：总开关是单一的 —— 关着的时候 Start() 第一句就 return，
         // 触摸钩子、UIA 探测、注册表接管一个都不会上电（见 VirtualKeyboardService）。
 

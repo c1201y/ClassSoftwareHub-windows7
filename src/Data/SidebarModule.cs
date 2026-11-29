@@ -201,6 +201,7 @@ public static class SidebarModules
         // Kind 仍是 Action —— 清单、排序、侧边布局页都按普通动作处理，只有点击那一下
         // 走弹菜单分支（按 id 分派，与「安全选项」同一个做法）。
         // 放动作组**最末尾**：它是"出问题才去按"的按钮，不该占常用位置。
+        new() { Id = "keyboard", Name = "打开键盘", ShortName = "键盘", Glyph = "\uE765", Kind = SidebarModuleKinds.Action, Note = "在屏幕底边摆出自绘虚拟键盘（再单击收起）" },
         new() { Id = "ppttouch", Name = "PowerPoint 触控", ShortName = "PPT", LongName = "PPT 触控", Glyph = "\uE786", Kind = SidebarModuleKinds.Action, Note = "单击弹出菜单，开启或关闭放映时的触控手势与长按菜单（两者都关掉就不会再干扰 PowerPoint 本身）；同一组开关也在「PPT 触控优化」页里" },
 
         // 「最小化全部窗口」已删：「回到桌面」在 Windows 上做的事跟它一模一样（都是把窗口全收起来、再按一次还原），

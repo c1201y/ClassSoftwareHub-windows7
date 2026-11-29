@@ -2682,6 +2682,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public void ExitApp()
     {
+        try { Services.VirtualKeyboard.VirtualKeyboardService.Stop(); } catch { }
         Core.AppLog.Info("exit", "退出流程开始｜触发=ExitApp()");
         _exitRequested = true;
         // 让工具浮窗 / Q 群反馈窗的 Closing 放行（它们默认是"关掉 = 收起来"）。

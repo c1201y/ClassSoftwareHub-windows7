@@ -58,7 +58,8 @@ public static class TeachingActions
                 //    （本程序自己的虚拟键盘走 "keyboard" 分支，两者是不同东西）。
                 case "explorer": OpenExplorer(); break;
                 case "run": OpenRunDialog(); break;
-                case "osk": OpenOnScreenKeyboard(); break;
+                case "keyboard": Views.VirtualKeyboardWindow.Toggle(); break;
+            case "osk": OpenOnScreenKeyboard(); break;
 
                 case "taskview": TaskView(); break;
                 case "showdesktop": ShowDesktop(); break;

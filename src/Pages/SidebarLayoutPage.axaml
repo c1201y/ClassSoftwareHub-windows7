@@ -29,21 +29,12 @@
          本仓库此前还是老版式（横排五开关 + 一句"侧边栏开关位于设置页"）—— 现补齐。
     -->
 
-
-    <platform:PageBase.Styles>
-        <!-- 2026-11-29：SettingsCard 的说明文字以前不换行，长句子直接被卡片右边切掉（看着像"页面被裁"）。
-             统一让它换行，卡片高度自适应。 -->
-        <Style Selector="views|SettingsCard TextBlock">
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-    </platform:PageBase.Styles>
-
     <Grid>
         <!-- ⚠️ 2026-10-03：ScrollViewer 提到最外层（滚动条贴窗口右缘），边距改 Padding、
              居中改内层 Grid 的 MaxWidth + Center。 -->
         <ScrollViewer x:Name="PageScroll" Padding="24,36,24,44" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <!-- 原版 RowSpacing="14" → 每行子元素各自带 0,0,0,14 的底边距 -->
-            <Grid x:Name="WorkspaceRoot" HorizontalAlignment="Stretch">
+            <Grid x:Name="WorkspaceRoot" MaxWidth="1250" HorizontalAlignment="Left">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -63,6 +54,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+
 
                     <!-- 左：模块库 -->
                     <!-- 原版 RowSpacing="10" → 标题行自带底边距 -->
@@ -119,8 +111,7 @@
                     <TextBlock Text="常用工具" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <StackPanel Spacing="4">
 
-                                                <TextBlock Text="① 基本" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,6" />
-<views:SettingsCard Header="常用工具窗口始终置顶"
+                        <views:SettingsCard Header="常用工具窗口始终置顶"
                                                Description="常用工具浮窗不会被其他窗口遮挡。">
                             <views:SettingsCard.HeaderIcon>
                                 <fa:FontIcon Glyph="&#xE718;" />
@@ -207,8 +198,7 @@
                                Text="展开后与收起后各保留两套外观，改动立即生效（不需要重启侧边栏）。两种收起样式都可以「点一下」或「朝屏幕外滑一下」展开。" />
                     <StackPanel Spacing="4">
 
-                                                <TextBlock Text="② 外观与样式" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,6" />
-<views:SettingsCard Header="展开样式"
+                        <views:SettingsCard Header="展开样式"
                                                Description="工具列表：竖排图标 + 底排按钮（原版）。图标网格：4 列一页、可翻页，底部一排快捷设置（亮度 / 音量 / 键盘 / 设置）。">
                             <views:SettingsCard.HeaderIcon>
                                 <fa:FontIcon Glyph="&#xE80A;" />
@@ -295,35 +285,27 @@
                                         ValueChanged="GridCellSize_ValueChanged" />
                                 <TextBlock x:Name="GridCellSizeText" MinWidth="52" VerticalAlignment="Center"
                                            FontSize="12" Opacity="0.75" />
+                                <TextBlock Text="·" FontSize="12" Opacity="0.4" VerticalAlignment="Center" />
+                                <TextBlock Text="每行列数" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
+                                <NumericUpDown x:Name="GridColsBox" Width="110" Minimum="2" Maximum="6"
+                                               Increment="1" ValueChanged="GridCols_ValueChanged" />
+                                <Button Content="切换布局" Click="TogglePanelStyle_Click" Padding="10,4" />
                             </StackPanel>
                         </views:SettingsCard>
 
-                        <views:SettingsCard Header="网格每行列数" Padding="16,10"
-                                               Description="「图标网格」样式下一行放几颗（2~6，默认 4）。改了之后面板宽度会跟着变，一页放不下的工具会自动分页。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE8A9;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                                <NumericUpDown x:Name="GridColsBox" Width="120"
-                                               Minimum="2" Maximum="6" Increment="1"
-                                               ValueChanged="GridCols_ValueChanged" />
-                                <Button Content="切换布局（竖排 / 网格）" Click="TogglePanelStyle_Click" />
-                            </StackPanel>
-                        </views:SettingsCard>
 
-                                                <TextBlock Text="③ 快捷入口（图标网格底部那一行）" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,6" />
-<views:SettingsCard Header="快捷按钮（网格底部那一行）" Padding="16,10"
-                                               Description="勾上要显示的按钮；显示顺序按下面这个次序排，数量多到一行放不下会自动等分。全不勾就不显示这一行。">
+                        <views:SettingsCard Header="快捷按钮（网格底部那一行）"
+                                               Description="点「选择要显示的按钮…」挑选侧栏底部那行显示什么；候选包含全部侧栏模块和常用动作。">
                             <views:SettingsCard.HeaderIcon>
                                 <fa:FontIcon Glyph="&#xE762;" />
                             </views:SettingsCard.HeaderIcon>
-                        <StackPanel Spacing="8">
-                                <TextBlock x:Name="QuickSummaryText" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <TextBlock x:Name="QuickSummaryText" FontSize="12" Opacity="0.75"
+                                           MaxWidth="520" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <Button x:Name="QuickPickButton" Content="选择要显示的按钮…"
-                                        Click="QuickPick_Click" Padding="14,6" />
+                                        Click="QuickPick_Click" Padding="12,4" />
                             </StackPanel>
                         </views:SettingsCard>
-
                         <!--
                           展开面板高度：交给用户自己拖。
                           滑块 45~95（占工作区高度），拖动即时生效；落盘防抖 350ms（见 HeightRatio_ValueChanged）。
@@ -431,49 +413,8 @@
                     <TextBlock Text="侧边栏底部按钮" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
                     <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
                                Text="侧边栏展开面板底部自带的一排按钮，逐颗控制显示与隐藏；侧边栏按实际显示的颗数收缩。" />
-                    <StackPanel Spacing="4">
-
-                        <views:SettingsCard Header="收起" Description="把侧边栏收成一条窄条，收起来后仍可重新展开。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE76C;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="FoldToggle" Tag="fold" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="常驻" Description="侧边栏展开后保持展开，不自动收起。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE718;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="PinToggle" Tag="pin" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="位置复原" Description="把侧边栏移回屏幕边缘的居中位置。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE777;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="ResetToggle" Tag="reset" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="隐藏" Description="把侧边栏从屏幕上隐藏，可从托盘菜单重新显示。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xED1A;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="HideToggle" Tag="hide" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                        <views:SettingsCard Header="打开应用" Description="唤出软件主界面，主窗口最小化或收进托盘时使用。">
-                            <views:SettingsCard.HeaderIcon>
-                                <fa:FontIcon Glyph="&#xE80F;" />
-                            </views:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="OpenAppToggle" Tag="openapp" OnContent="显示" OffContent="隐藏"
-                                          MinWidth="0" IsCheckedChanged="FooterItem_Toggled" />
-                        </views:SettingsCard>
-
-                    </StackPanel>
+                    <!-- 2026-11-29（用户：这个改成所有组件都能加）：不再写死五颗，按设置动态生成 -->
+                    <StackPanel x:Name="FooterButtonsHost" Spacing="4" />
 
                     <!--
                       ============ 关机 ============
