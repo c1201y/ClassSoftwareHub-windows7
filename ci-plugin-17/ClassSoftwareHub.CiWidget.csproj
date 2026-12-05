@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        2026-11-29：给 ClassIsland **1.7（WPF 时代）** 用的「课件续页（精简）」。
+        · 1.7 的 UI 框架是 WPF（MaterialDesignThemes），2.x 换成了 Avalonia ——
+          同一套组件代码两边不能共用，所以这里单独一份工程，只共享 CshClient 这套 HTTP 逻辑。
+        · 唯一的界面还是那个小组件：强调条 + 页码 + 科目 / 「共 N 页 · 课次时间 · 状态」。
+        · 数据照样只来自 ClassSoftwareHub 的本机接口，不读 PPT、不写台账。
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <UseWPF>true</UseWPF>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+        <AssemblyName>ClassSoftwareHub.CiWidget</AssemblyName>
+        <RootNamespace>ClassSoftwareHub.CiWidget</RootNamespace>
+        <ClassIslandPluginSdkVersion>1.7.0.1</ClassIslandPluginSdkVersion>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <DebugType>none</DebugType>
+        <DebugSymbols>false</DebugSymbols>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="ClassIsland.PluginSdk" Version="$(ClassIslandPluginSdkVersion)">
+            <ExcludeAssets>runtime</ExcludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+</Project>

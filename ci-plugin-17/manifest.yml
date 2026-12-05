@@ -1,0 +1,11 @@
+# nonk8s
+# ClassIsland 1.7（WPF）版清单。2.x 的那份在 ci-plugin/manifest.yml（apiVersion 2.0.0.0）。
+
+id: ClassSoftwareHub.CiWidget
+name: 课件续页（精简·1.7）
+description: 只有一个小挂件：显示 CSH 当前的课件页码与时间。完整功能在 ClassSoftwareHub 本体里。
+entranceAssembly: ClassSoftwareHub.CiWidget.dll
+url: https://github.com/c1201y/ClassSoftwareHub-windows7
+version: 1.0.0.0
+apiVersion: 1.0.0.0
+author: kkt446
