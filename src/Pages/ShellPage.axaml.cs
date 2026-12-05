@@ -835,6 +835,10 @@ public sealed partial class ShellPage : PageBase
             "SettingsPage" => "settings",
             "AboutPage" => "about",            // 自上游 dv1.2.2 移植的「关于」页
             "SidebarLayoutPage" => "sidebar",
+            "SidebarLibraryPage" => "sidebar",
+            "SidebarAppsPage" => "sidebar",
+            "SidebarLookPage" => "sidebar",
+            "SidebarToolsPage" => "sidebar",
             "AnnouncePage" => "announce",      // 教室喊话已提为独立功能项（不在 ToolCatalog，必须显式映射）
             // 自上游 1.10 新增的三项：返回 / GoBack 后高亮要跟着退
             "DocLibraryPage" => "docs",
@@ -1389,6 +1393,19 @@ public sealed partial class ShellPage : PageBase
                 return;
             case "sidebar":
                 ContentFrame.Navigate(typeof(SidebarLayoutPage));
+                return;
+            // 2026-12-05：侧边布局按 Win10 版拆成四页，这里放四个子路由（导航栏仍只显示「侧边布局」一项）
+            case "sidebar-library":
+                ContentFrame.Navigate(typeof(SidebarLibraryPage));
+                return;
+            case "sidebar-apps":
+                ContentFrame.Navigate(typeof(SidebarAppsPage));
+                return;
+            case "sidebar-look":
+                ContentFrame.Navigate(typeof(SidebarLookPage));
+                return;
+            case "sidebar-tools":
+                ContentFrame.Navigate(typeof(SidebarToolsPage));
                 return;
             case "tools-classroom":
                 // 课堂工具（2026-10-22 自上游移植：原「内置工具」拆成两项）

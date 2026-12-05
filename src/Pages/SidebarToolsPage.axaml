@@ -1,0 +1,77 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.SidebarToolsPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
+
+    <!-- 2026-12-05：按 Win10 版把「侧边布局」拆成四页（模块库 / 应用扩展 / 个性化选项 / 工具设置），
+         本页是其中一页。拆页动因：单页 500+ 行、十几张卡片堆在一起，用户反馈"找不到东西"。 -->
+
+    <ScrollViewer x:Name="PageScroll" Padding="24,36,24,44" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="WorkspaceRoot" MaxWidth="1250" HorizontalAlignment="Left">
+            <StackPanel Spacing="5">
+                <StackPanel Spacing="5" Margin="0,0,0,14">
+                    <TextBlock Text="侧边栏工具设置" FontSize="30" FontWeight="Bold" />
+                    <TextBlock FontSize="13" Opacity="0.7" TextWrapping="Wrap" Text="侧边栏里那几个动作怎么执行：截图存哪儿、关机走哪种方式。" />
+                </StackPanel>
+                    <TextBlock Text="截图" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <StackPanel Spacing="4">
+
+                        <views:SettingsCard Header="截图后自动保存一份原图"
+                                               Description="保存至下方目录，文件名格式为 截图_年月日_时分秒.png（重名时自动追加序号）。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE722;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="ShotAutoSaveSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                          IsCheckedChanged="ShotAutoSave_Toggled" />
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="截图保存位置">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8F4;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <views:SettingsCard.Description>
+                                <StackPanel Spacing="8" Margin="0,4,0,0">
+                                    <TextBlock x:Name="ShotDirText" TextWrapping="Wrap"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="更改目录…" Click="ShotDir_Change_Click" />
+                                        <Button Content="打开目录" Click="ShotDir_Open_Click" />
+                                        <Button Content="恢复默认（桌面）" Click="ShotDir_Reset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </views:SettingsCard.Description>
+                        </views:SettingsCard>
+
+                    </StackPanel>
+                    <!--
+                      ============ 关机 ============
+                      侧边栏「关机」按钮的两种方式在这里选。
+                      版式照旧：组标题 + Caption 说明 + SettingsCard + 4px 组内间距。
+                    -->
+                    <TextBlock Text="关机" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="侧边栏「关机」按钮触发后的行为。该按钮按下后会先弹出确认，避免误触。" />
+                    <StackPanel Spacing="4">
+
+                        <views:SettingsCard Header="关机方式"
+                                               Description="手动关机：调用系统「滑动关机」界面，下滑滑块才真正关机。直接关机：立即关闭计算机。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE7E8;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ShutdownModeCombo" MinWidth="170"
+                                      SelectionChanged="ShutdownMode_SelectionChanged">
+                                <ComboBoxItem Content="手动关机（滑动关机）" Tag="slide" />
+                                <ComboBoxItem Content="直接关机" Tag="shutdown" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                    </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</platform:PageBase>
