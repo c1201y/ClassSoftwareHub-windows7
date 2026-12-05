@@ -138,7 +138,6 @@ public sealed partial class SettingsPage : PageBase
                       + "到「系统功能 → 关闭透明效果」关掉那一项即可恢复，"
                       + "或去 设置 → 个性化 → 颜色 → 透明效果 打开。"
                     : "主界面、常用工具浮窗与截图编辑窗都随此项；截图框选层与钉图不参与。";
-        TopMostSwitch.IsChecked = s.AlwaysOnTop;
         AutoStartSwitch.IsChecked = s.AutoStart;
         MinimizeSwitch.IsChecked = s.MinimizeOnStart;
         RememberSwitch.IsChecked = s.RememberWindowBounds;
@@ -409,14 +408,6 @@ public sealed partial class SettingsPage : PageBase
             Platform.BackdropImage.Invalidate();
 
         App.MainWindow?.SetBackdrop(kind);
-    }
-
-    private void TopMostSwitch_Toggled(object? sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        App.Settings.Current.AlwaysOnTop = TopMostSwitch.IsChecked == true;
-        App.Settings.Save();
-        App.MainWindow?.SetAlwaysOnTop(TopMostSwitch.IsChecked == true);
     }
 
     private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)

@@ -364,7 +364,7 @@ public static class LogHome
             {
                 "外观      : 主题=" + or(s.Theme) + "／背景=" + or(s.Backdrop)
                               + "／分体主题=" + on(s.SplitTheme) + "／外部分体=" + or(s.ExternalTheme)
-                              + "／置顶=" + on(s.AlwaysOnTop),
+                              + "／主窗口置顶=已移除",
                 "行为      : 关闭到托盘=" + on(s.CloseToTray) + "／开机自启=" + on(s.AutoStart)
                               + "／最小化启动=" + on(s.MinimizeOnStart) + "／遥测=" + on(s.TelemetryEnabled),
                 "侧边栏    : 启用=" + on(s.SidebarEnabled) + "／贴边=" + or(s.SidebarEdge)
