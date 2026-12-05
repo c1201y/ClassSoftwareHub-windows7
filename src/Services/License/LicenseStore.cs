@@ -44,9 +44,11 @@ internal static class LicenseStore
             var record = Current;
             if (record.Token.Length == 0) return "";
 
-            if (record.Device.Length > 0 && record.Device != DeviceFingerprint.Value)
+            if (record.Device.Length > 0 && !DeviceFingerprint.Matches(record.Device))
             {
                 // 令牌与设备码绑死：换机之后不能一直拿着废令牌去撞 403。
+                // ⚠️ 用 Matches 而不是相等比较：2026-12-05 两版统一指纹算法后，本机已存的令牌
+                //    绑的是旧公式的值，旧值必须继续认（见 DeviceFingerprint.LegacyValue）。
                 // ⚠️ 这条 getter 每个受保护请求都会走一次，日志只记一遍，否则会刷满日志。
                 if (!_loggedDeviceMismatch)
                 {

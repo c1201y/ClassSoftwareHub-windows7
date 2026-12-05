@@ -1,4 +1,4 @@
-﻿<platform:PageBase
+<platform:PageBase
     x:Class="ClassSoftwareHub.Desktop.Pages.SettingsPage"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -332,14 +332,13 @@
                 <TextBlock Text="窗口" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
                 <StackPanel Spacing="4">
 
-                    <views:SettingsCard Header="窗口始终置于最前"
-                                           Description="开启后主窗口不会被其他窗口遮挡。">
-                        <views:SettingsCard.HeaderIcon>
-                            <fa:FontIcon Glyph="&#xE718;" />
-                        </views:SettingsCard.HeaderIcon>
-                        <ToggleSwitch x:Name="TopMostSwitch" OnContent="开" OffContent="关" MinWidth="0"
-                                      IsCheckedChanged="TopMostSwitch_Toggled" />
-                    </views:SettingsCard>
+                    <!--
+                      2026-12-05：删掉「窗口始终置于最前」这一项。
+                      原因：教室场景里置顶的应当是常用工具浮窗与侧边栏，主窗口一置顶就把课件挡了；
+                      而且这个开关一旦被误开，用户只看到"主界面压在所有窗口上"，很难联想到是它。
+                      ⇒ 主窗口固定不置顶（MainWindow 构造里写死 false），浮窗各自按自己的开关走。
+                      ⛔ 别把它加回来；Web 壳的 shell.setAlwaysOnTop 也已改为恒关（只记一条日志）。
+                    -->
 
                     <views:SettingsCard x:Name="StartupCard" Header="开机自动启动"
                                            Description="登录 Windows 后自动运行本程序。">

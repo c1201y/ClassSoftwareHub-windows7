@@ -1,0 +1,49 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.SidebarAppsPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
+
+    <!-- 2026-12-05：按 Win10 版把「侧边布局」拆成四页（模块库 / 应用扩展 / 个性化选项 / 工具设置），
+         本页是其中一页。拆页动因：单页 500+ 行、十几张卡片堆在一起，用户反馈"找不到东西"。 -->
+
+    <ScrollViewer x:Name="PageScroll" Padding="24,36,24,44" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="WorkspaceRoot" MaxWidth="1250" HorizontalAlignment="Left">
+            <StackPanel Spacing="5">
+                <StackPanel Spacing="5" Margin="0,0,0,14">
+                    <TextBlock Text="应用扩展" FontSize="30" FontWeight="Bold" />
+                    <TextBlock FontSize="13" Opacity="0.7" TextWrapping="Wrap" Text="往侧边栏里加东西：底部那一排按钮显示哪些、图标网格底部的快捷行放什么。" />
+                </StackPanel>
+                    <!--
+                      侧边栏自带的那排底部按钮（收起 / 常驻 / 位置复原 / 隐藏 / 打开应用）——
+                      **五颗各自一张卡片、一行一个**（2026-10-01：原来横排五个 ToggleSwitch，
+                      挤在一起既不好点也不像系统设置）。开关只管显示与否，不改变它们在侧边栏里的先后。
+                      ⚠️ IsChecked 一律**不在 XAML 里写死**（原版同理不写死 IsOn），
+                         由 Refresh() 从设置同步过来。
+                      ⚠️ 五颗的 `Tag` 必须跟 SidebarFooterKeys 里的字面量一致（那是存档格式的一部分）。
+                    -->
+                    <TextBlock Text="侧边栏底部按钮" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="侧边栏展开面板底部自带的一排按钮，逐颗控制显示与隐藏；侧边栏按实际显示的颗数收缩。" />
+                    <!-- 2026-11-29（用户：这个改成所有组件都能加）：不再写死五颗，按设置动态生成 -->
+                    <StackPanel x:Name="FooterButtonsHost" Spacing="4" />
+
+                        <views:SettingsCard Header="快捷按钮（网格底部那一行）"
+                                               Description="点「选择要显示的按钮…」挑选侧栏底部那行显示什么；候选包含全部侧栏模块和常用动作。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE762;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <TextBlock x:Name="QuickSummaryText" FontSize="12" Opacity="0.75"
+                                           MaxWidth="520" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Button x:Name="QuickPickButton" Content="选择要显示的按钮…"
+                                        Click="QuickPick_Click" Padding="12,4" />
+                            </StackPanel>
+                        </views:SettingsCard>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</platform:PageBase>

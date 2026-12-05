@@ -28,7 +28,7 @@ internal sealed class ClientAuthHandler : DelegatingHandler
     private const string BuildHeader = "X-CSH-Build";
     private const string SignatureHeader = "X-CSH-Sig";
     private const string DeviceHeader = "X-CSH-Device";
-    private const string DeviceIdHeader = DeviceIdentity.Header;
+    private const string DeviceIdHeader = Shared.Backend.DeviceIdentity.Header;
     private const string VersionHeader = "X-CSH-Ver";
     private const string LicenseHeader = "X-CSH-Lic";
     private const string TokenExpiryHeader = "X-CSH-Lic-Exp";
@@ -100,7 +100,7 @@ internal sealed class ClientAuthHandler : DelegatingHandler
 
         // 硬件锚定的设备标识（Win10+ 用系统标识，Win7 用安装码 + 卷序列号）。
         // 服务端拿它判信誉与封禁 —— 比单纯按 IP 限流准得多（同一出口 IP 后面常是一整间机房）。
-        var deviceId = DeviceIdentity.Value;
+        var deviceId = Shared.Backend.DeviceIdentity.Value;
         if (deviceId.Length > 0) headers.TryAddWithoutValidation(DeviceIdHeader, deviceId);
 
         var token = LicenseStore.Token;

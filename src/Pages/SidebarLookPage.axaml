@@ -1,0 +1,287 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.SidebarLookPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
+
+    <!-- 2026-12-05：按 Win10 版把「侧边布局」拆成四页（模块库 / 应用扩展 / 个性化选项 / 工具设置），
+         本页是其中一页。拆页动因：单页 500+ 行、十几张卡片堆在一起，用户反馈"找不到东西"。 -->
+
+    <ScrollViewer x:Name="PageScroll" Padding="24,36,24,44" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="WorkspaceRoot" MaxWidth="1250" HorizontalAlignment="Left">
+            <StackPanel Spacing="5">
+                <StackPanel Spacing="5" Margin="0,0,0,14">
+                    <TextBlock Text="个性化选项" FontSize="30" FontWeight="Bold" />
+                    <TextBlock FontSize="13" Opacity="0.7" TextWrapping="Wrap" Text="侧边栏放在哪、多大、展开和收起长什么样、落位怎么收尾 —— 都在这一页。模块本身在「侧边布局」里拼。" />
+                </StackPanel>
+                    <TextBlock Text="常用工具" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <StackPanel Spacing="4">
+
+                        <views:SettingsCard Header="常用工具窗口始终置顶"
+                                               Description="常用工具浮窗不会被其他窗口遮挡。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE718;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="PaletteTopSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                          IsCheckedChanged="PaletteTopSwitch_Toggled" />
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="屏幕边缘侧边栏"
+                                               Description="在屏幕边缘常驻一条工具栏，可放置常用工具与内置功能。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8A0;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="SidebarSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                          IsCheckedChanged="SidebarSwitch_Toggled" />
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="悬浮窗置顶方式"
+                                               Description="只在启动时置顶最省资源；切到别的窗口后自动恢复置顶（默认）；每 50 毫秒置顶一次，低配电脑会卡。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE718;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="SidebarTopMostCombo" MinWidth="230"
+                                      SelectionChanged="SidebarTopMost_SelectionChanged">
+                                <ComboBoxItem Content="仅启动时置顶" Tag="startup" />
+                                <ComboBoxItem Content="切到别的窗口后置顶（推荐）" Tag="change" />
+                                <ComboBoxItem Content="每 50ms 置顶（低配电脑会卡）" Tag="fast" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <!-- 按钮文案：短名（两三个字）还是长名（最多四个字）。
+                             侧边栏按钮上的字是建按钮时写进去的，改这项要重建侧边栏才看得到。 -->
+                        <views:SettingsCard Header="按钮使用长名" Description="最多四个字，便于辨认。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8D2;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="LongLabelSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                          IsCheckedChanged="LongLabelSwitch_Toggled" />
+                        </views:SettingsCard>
+
+                        <!-- 两项都用 ComboBox：与「颜色模式」「窗口背景效果」同一套交互，不做成一排单选按钮 -->
+                        <views:SettingsCard Header="侧边栏放置模式">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE7C4;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <views:SettingsCard.Description>
+                                <TextBlock x:Name="ModeHint" TextWrapping="Wrap"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </views:SettingsCard.Description>
+                            <ComboBox x:Name="SidebarModeCombo" MinWidth="170"
+                                      SelectionChanged="SidebarMode_SelectionChanged">
+                                <ComboBoxItem Content="贴靠模式" Tag="dock" />
+                                <ComboBoxItem Content="自由模式" Tag="free" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="侧边栏贴在哪条边">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8A0;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <views:SettingsCard.Description>
+                                <TextBlock x:Name="EdgeHint" TextWrapping="Wrap"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </views:SettingsCard.Description>
+                            <!-- 选项按放置模式动态重建（贴靠 = 左/右/左右两边，自由 = 左/右/上/下） -->
+                            <ComboBox x:Name="SidebarEdgeCombo" MinWidth="170"
+                                      SelectionChanged="SidebarEdge_SelectionChanged" />
+                        </views:SettingsCard>
+
+                    </StackPanel>
+                    <!--
+                      ============ 侧边栏样式 ============
+                      2026-10-11：侧边栏的展开/收起各留**两套**外观，交用户自己挑
+                      （第二套是按用户给的希沃风格参考图做的：展开＝图标网格 + 快捷设置行，收起＝一条细竖线）。
+                      ⚠️ 版式照旧：组标题 + SettingsCard + 4px 组内间距，不许自己叠 Border。
+                      ⚠️ 两项都用 ComboBox：与「侧边栏放置模式」「动画方案」同一套交互。
+                      ⚠️ 认不出的值由侧边栏自己兜底（UseGridStyle / UseLineCollapsed 一律回退到经典样式）。
+                    -->
+                    <TextBlock Text="侧边栏样式" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="展开后与收起后各保留两套外观，改动立即生效（不需要重启侧边栏）。两种收起样式都可以「点一下」或「朝屏幕外滑一下」展开。" />
+                    <StackPanel Spacing="4">
+
+                        <views:SettingsCard Header="展开样式"
+                                               Description="工具列表：竖排图标 + 底排按钮（原版）。图标网格：4 列一页、可翻页，底部一排快捷设置（亮度 / 音量 / 键盘 / 设置）。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE80A;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="PanelStyleCombo" MinWidth="170"
+                                      SelectionChanged="PanelStyle_SelectionChanged">
+                                <ComboBoxItem Content="工具列表" Tag="classic" />
+                                <ComboBoxItem Content="图标网格" Tag="grid" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="收起样式"
+                                               Description="收起后留在屏幕边上的那一截。圆角抓手（默认）= 20 dip 的圆角条（紧凑档 12 dip），中间带一截 5×48 的圆角内芯（紧凑档 4×34），好点好按；细竖线 = 6 dip 光溜溜的一条线，更隐形。长度都能在下面调。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8A0;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="CollapsedStyleCombo" MinWidth="170"
+                                      SelectionChanged="CollapsedStyle_SelectionChanged">
+                                <ComboBoxItem Content="圆角抓手（20 dip）" Tag="grip" />
+                                <ComboBoxItem Content="细竖线（6 dip）" Tag="line" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <!-- 大小样式（2026-10-18 自上游 1.2.0 移植）：收起态与展开态各一套。 -->
+                        <views:SettingsCard Header="侧边栏大小样式"
+                                            Description="侧边栏收成那条小抓手时的大小样式。「标准」为默认；「紧凑」把条收细、图标与文字相应缩小，按钮的点击区域仍保持较大尺寸（不至于点不准）。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE78C;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="DensityCombo" MinWidth="170"
+                                      SelectionChanged="Density_SelectionChanged">
+                                <ComboBoxItem Content="标准" Tag="standard" />
+                                <ComboBoxItem Content="紧凑" Tag="compact" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="展开后的大小样式"
+                                            Description="侧边栏展开成面板后用哪套大小样式。默认「跟随收起时的样式」，即上下两态一致；也可以单独指定（例如收起时用紧凑省地方、展开后仍用标准）。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE78C;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ExpandedDensityCombo" MinWidth="170"
+                                      SelectionChanged="ExpandedDensity_SelectionChanged">
+                                <ComboBoxItem Content="跟随收起时的样式" Tag="same" />
+                                <ComboBoxItem Content="标准" Tag="standard" />
+                                <ComboBoxItem Content="紧凑" Tag="compact" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <!-- 2026-10-17 用户要求"再加个长短调整功能"：收起条长度可调（两个收起样式共用） -->
+                        <views:SettingsCard Header="收起条长度"
+                                               Description="屏幕边上留的那一截有多长（60 ~ 400 dip），拖动立即生效。两种收起样式共用；点「默认」回到各自原值（抓手 110 / 细竖线 220）。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE7C4;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Slider x:Name="CollapsedLengthSlider" MinWidth="170"
+                                        Minimum="60" Maximum="400" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="CollapsedLength_Changed" />
+                                <TextBlock x:Name="CollapsedLengthText" MinWidth="58" VerticalAlignment="Center"
+                                           FontSize="12.5" Opacity="0.75" />
+                                <Button x:Name="CollapsedLengthResetButton" Content="默认"
+                                        Click="CollapsedLengthReset_Click"
+                                        MinWidth="0" MinHeight="30" FontSize="12.5" />
+                            </StackPanel>
+                        </views:SettingsCard>
+
+                        <!--
+                          网格图标大小（2026-11-04 用户要求「网格样式也要能调整大小，只调一边，格子是正方形」）：
+                          图标网格样式下每颗格子的边长（dip）。宽高共用这一个数 —— 面板宽 = 列数 × 边长，
+                          面板高 = 行数 × 边长 + 固定条（顶条 / 分页行 / 快捷设置行），所以一根滑杆就够。
+                          拖动即时生效（走 ApplyGridCellSize 的轻路，不重建格子），落盘与「展开面板高度」共用防抖。
+                        -->
+                        <views:SettingsCard Header="网格图标大小"
+                                               Description="「图标网格」样式下每颗格子的边长（48 ~ 96 dip）。格子是正方形的，宽和高用同一个值，整块面板的大小也就跟着变了 —— 所以只调这一边就够了。「工具列表」样式不受此项影响。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8A9;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <!-- ⛔ Value 必须显式写：只写 Minimum 时 Slider 初值就是 48（会被当成用户改动） -->
+                                <Slider x:Name="GridCellSizeSlider" Width="190"
+                                        Minimum="48" Maximum="96" Value="60"
+                                        TickFrequency="4" IsSnapToTickEnabled="True"
+                                        ValueChanged="GridCellSize_ValueChanged" />
+                                <TextBlock x:Name="GridCellSizeText" MinWidth="52" VerticalAlignment="Center"
+                                           FontSize="12" Opacity="0.75" />
+                                <TextBlock Text="·" FontSize="12" Opacity="0.4" VerticalAlignment="Center" />
+                                <TextBlock Text="每行列数" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
+                                <NumericUpDown x:Name="GridColsBox" Width="110" Minimum="2" Maximum="6"
+                                               Increment="1" ValueChanged="GridCols_ValueChanged" />
+                                <Button Content="切换布局" Click="TogglePanelStyle_Click" Padding="10,4" />
+                            </StackPanel>
+                        </views:SettingsCard>
+                        <!--
+                          展开面板高度：交给用户自己拖。
+                          滑块 45~95（占工作区高度），拖动即时生效；落盘防抖 350ms（见 HeightRatio_ValueChanged）。
+                          ⚠️ 上游此处写「仅对紧凑模式（单列）有效」—— 本移植版工具区本来就是单列（没有「每行三个」），
+                             所以只对**贴左右两边**（竖排）生效；贴上下边是固定厚度的横条，不吃这一项。
+                        -->
+                        <views:SettingsCard Header="展开面板高度"
+                                               Description="侧边栏展开后最多占屏幕可用高度的比例，拖动即时生效。上方数值是上限，实际高度见下一条。仅对贴左右两边（竖排）有效。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE740;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <!-- ⛔ 必须写 Value：只写 Minimum 时 Slider 初值就是 45，解析 XAML 就触发一次
+                                ValueChanged（那时 _toolSync 还没置 true）⇒ 存档比例被写成 0.45（上游 1.4 修） -->
+                                <Slider x:Name="HeightRatioSlider" Width="190"
+                                        Minimum="45" Maximum="95" Value="75"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="HeightRatio_ValueChanged" />
+                                <TextBlock x:Name="HeightRatioText" MinWidth="40" VerticalAlignment="Center"
+                                           FontSize="12" Opacity="0.75" />
+                            </StackPanel>
+                        </views:SettingsCard>
+
+                        <!--
+                          自适应高度：
+                          开 = 高度随模块数量伸缩（比例只当上限）；关 = 锁死为上方比例，模块少时下方留白。
+                        -->
+                        <views:SettingsCard Header="自适应高度"
+                                               Description="展开面板的高度随其中模块的数量伸缩，上方设置的比例只作为上限：模块较少时面板随之收短，不会在下方留出空白。关闭后高度固定为上方比例，模块较少时下方会留白。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE9A6;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="HeightAutoSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                          IsCheckedChanged="HeightAuto_Toggled" />
+                        </views:SettingsCard>
+
+                        <!--
+                          收起时离屏幕边缘（2026-10-11 上游：有用户不喜欢那道缝，做成可选；2026-10-22 移植）
+                          ⚠️ 只对**收起态**生效 —— 展开面板跟屏幕边固定留 5 dip（ToolSidebarWindow.ExpandedGapDip，2026-10-31 用户要求），不跟这一项走。
+                        -->
+                        <views:SettingsCard Header="收起时离屏幕边缘"
+                                               Description="侧边栏收起成那条小抓手时，与屏幕边缘之间留出的距离。选「0」即紧贴屏幕边缘。此项仅对收起状态生效；展开后的面板固定与屏幕边缘留 5 dip 间距。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE71D;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="SidebarGapCombo" MinWidth="170"
+                                      SelectionChanged="SidebarGap_SelectionChanged">
+                                <ComboBoxItem Content="0（紧贴边缘）" Tag="0" />
+                                <ComboBoxItem Content="2" Tag="2" />
+                                <ComboBoxItem Content="4" Tag="4" />
+                                <ComboBoxItem Content="6（默认）" Tag="6" />
+                                <ComboBoxItem Content="10" Tag="10" />
+                                <ComboBoxItem Content="16" Tag="16" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                    </StackPanel>
+                    <!--
+                      ============ 动画方案 ============
+                      两种落位收尾都保留，交给用户自己挑。
+                      版式照旧：组标题 + Caption 说明 + SettingsCard + 4px 组内间距，不许自己叠 Border。
+                      两项都用 ComboBox：与「颜色模式」「侧边栏放置模式」同一套交互，不做成一排单选按钮。
+                    -->
+                    <TextBlock Text="动画方案" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="拖放卡片落位时的收尾效果。两种方案均已完成验证，手感取向不同；其实两者观感差异不大，只是开发过程中两种效果均做得不错，删之可惜，一并保留，交由各位自行选择。" />
+                    <StackPanel Spacing="4">
+
+                        <views:SettingsCard Header="落位收尾"
+                                               Description="平滑收势：落位后直接收掉提起效果。轻落一下：落位后再轻轻下沉一次，落地感更实。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8CB;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="DropAnimCombo" MinWidth="170"
+                                      SelectionChanged="DropAnim_SelectionChanged">
+                                <ComboBoxItem Content="平滑收势" Tag="plain" />
+                                <ComboBoxItem Content="轻落一下" Tag="dip" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                    </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</platform:PageBase>

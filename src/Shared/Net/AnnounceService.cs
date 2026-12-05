@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ClassSoftwareHub.Desktop.Core;
 using ClassSoftwareHub.Desktop.Views;
+using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -38,7 +39,7 @@ namespace ClassSoftwareHub.Desktop.Services;
 public static class AnnounceService
 {
     /// <summary>单个入口的超时（与投稿一致：超时就换下一个入口，别让用户干等）。</summary>
-    private static readonly HttpClient Http = Core.OfficialApi.Create(timeoutSeconds: 10);
+    private static readonly HttpClient Http = SharedHost.CreateApiClient(10);
 
     /// <summary>
     /// 轮询专用客户端。
@@ -52,7 +53,7 @@ public static class AnnounceService
     /// 单轮最坏耗时由入口数量决定，不会无限等待。
     /// </para>
     /// </summary>
-    private static readonly HttpClient PollHttp = Core.OfficialApi.Create(timeoutSeconds: 12);
+    private static readonly HttpClient PollHttp = SharedHost.CreateApiClient(12);
 
     private static readonly object Gate = new();
 
@@ -115,7 +116,7 @@ public static class AnnounceService
     {
         lock (Gate)
         {
-            if (!App.Settings.Current.AnnounceEnabled)
+            if (!SharedConfig.Current.AnnounceEnabled)
             {
                 AppLog.Info("announce", "喊话轮询未启动｜原因=设置中未启用定期轮询");
                 return;
@@ -134,7 +135,7 @@ public static class AnnounceService
             _ = Task.Run(() => LoopAsync(token));
         }
 
-        AppLog.Begin("announce", $"喊话轮询启动｜间隔={App.Settings.Current.AnnounceIntervalSec}s");
+        AppLog.Begin("announce", $"喊话轮询启动｜间隔={SharedConfig.Current.AnnounceIntervalSec}s");
     }
 
     /// <summary>停止轮询（关掉开关时调）。正在播报的窗口不关，让它自然播完。</summary>
@@ -189,7 +190,7 @@ public static class AnnounceService
     {
         if (_backoffSec > 0) return _backoffSec;
 
-        var baseSec = Math.Clamp(App.Settings.Current.AnnounceIntervalSec, 10, 120);
+        var baseSec = Math.Clamp(SharedConfig.Current.AnnounceIntervalSec, 10, 120);
         var jitter = baseSec * 0.2;
         return Math.Max(5, (int)Math.Round(baseSec + (Random.Shared.NextDouble() * 2 - 1) * jitter));
     }
@@ -373,13 +374,14 @@ public static class AnnounceService
             + $"｜时长={msg.Duration}s｜署名={(string.IsNullOrEmpty(msg.From) ? "无" : msg.From)}");
 
         // ⛔ 不要加「UI 调度器是否已抓到」之类的闸门：只开局域网接收、没开服务器轮询的
-        //    教室机会因此丢掉全部消息（默认设置正是这样）。Avalonia 的 Dispatcher.UIThread
-        //    在 Application 初始化后始终可用，Post 本身是线程安全的。
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        //    教室机会因此丢掉全部消息（默认设置正是这样）。两个版本的派发入口都走到
+        //    SharedHost.UiPost（桌面 DispatcherQueue / Win7 Dispatcher.UIThread），
+        //    由各仓库在启动时装配，共享层不认识任何一个。
+        SharedHost.UiPost(() =>
         {
             try
             {
-                var s = App.Settings.Current;
+                var s = SharedConfig.Current;
                 AnnounceWindow.Show(msg, quiet: s.AnnounceQuietMode, speak: s.AnnounceSpeakText);
             }
             catch (Exception ex)

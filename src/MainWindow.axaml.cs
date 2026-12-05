@@ -594,7 +594,12 @@ public sealed partial class MainWindow : Window
         try
         {
             CanResize = true;
-            Topmost = _settings.Current.AlwaysOnTop;
+
+            // ⛔ 主窗口**固定不置顶**（2026-12-05 用户要求）：教室场景里置顶的是常用工具浮窗与侧边栏，
+            //    主窗口一置顶就把课件挡了；而且这个开关被误开后，用户只看到"主界面压在所有窗口上"，
+            //    很难联想到是设置里那一项。设置页的「窗口始终置于最前」已随之删除。
+            //    ⇒ 别改回 `_settings.Current.AlwaysOnTop`；浮窗各自按 PaletteOnTop / SidebarTopMostMode 走。
+            Topmost = false;
 
             // ⚠️ 存档尺寸必须**按当前屏幕夹一次**：存档里那对 1280×655 是上一台机器/上一个分辨率
             //    留下的，换台机器（或换了缩放）之后可能比现在的屏幕还大，窗口就会长到屏幕外面去，
@@ -1644,10 +1649,22 @@ public sealed partial class MainWindow : Window
         _bridge.Send("shell.state", BuildStatePayload());
     }
 
+    /// <summary>
+    /// 主窗口置顶开关（Web 壳的 <c>shell.setAlwaysOnTop</c> 还在调）。
+    ///
+    /// <para>
+    /// ⚠️ 2026-12-05：主窗口**不再允许置顶**，这里只保留接口与存档字段（旧存档 / 旧 Web 壳不会因为找不到方法而报错），
+    /// 实际的 <c>Topmost</c> 恒为 <c>false</c>。要置顶的是常用工具浮窗（<c>PaletteOnTop</c>）与侧边栏
+    /// （<c>SidebarTopMostMode</c>），不是主界面。
+    /// </para>
+    /// </summary>
     public void SetAlwaysOnTop(bool value)
     {
-        _settings.Current.AlwaysOnTop = value;
-        Topmost = value;
+        if (value)
+            Core.AppLog.Info("window", "主窗口置顶请求被忽略｜原因=主界面固定不置顶（置顶的是常用工具浮窗与侧边栏）");
+
+        _settings.Current.AlwaysOnTop = false;
+        Topmost = false;
         _settings.Save();
         _bridge.Send("shell.state", BuildStatePayload());
     }
@@ -2800,7 +2817,7 @@ public sealed partial class MainWindow : Window
         theme = _settings.Current.Theme,
         actualTheme = RootGrid.ActualThemeVariant.ToString(),
         backdrop = _settings.Current.Backdrop,
-        alwaysOnTop = _settings.Current.AlwaysOnTop,
+        alwaysOnTop = false,   // 主窗口固定不置顶（2026-12-05），字段保留是因为站点外壳脚本还在读
         autoStart = _settings.Current.AutoStart,
         telemetryEnabled = _settings.Current.TelemetryEnabled,
         webTransparent = _settings.Current.WebTransparent,
@@ -2815,7 +2832,7 @@ public sealed partial class MainWindow : Window
         theme = _settings.Current.Theme,
         actualTheme = RootGrid.ActualThemeVariant.ToString(),
         backdrop = _settings.Current.Backdrop,
-        alwaysOnTop = _settings.Current.AlwaysOnTop,
+        alwaysOnTop = false,   // 主窗口固定不置顶（2026-12-05），字段保留是因为站点外壳脚本还在读
         autoStart = _settings.Current.AutoStart,
         telemetryEnabled = _settings.Current.TelemetryEnabled,
         webTransparent = _settings.Current.WebTransparent,

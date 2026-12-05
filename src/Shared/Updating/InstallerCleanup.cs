@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services.Updating;
 
@@ -251,14 +252,14 @@ public static class InstallerCleanup
     public static void Start()
     {
         // ⚠️ 设置必须在**调用线程**（UI 线程，App.OnFrameworkInitializationCompleted）上读好再传进去：
-        //    若在 Task.Run 里读 App.Settings.Current，与 UI 线程的初始化并发、
+        //    若在 Task.Run 里读 SharedConfig.Current，与 UI 线程的初始化并发、
         //    没有任何同步 —— 撕裂读 / null 会被下面的 catch 吞成"本次会话静默跳过清理"，故障不可见。
         int keep;
         string pendingPath;
         try
         {
-            keep = App.Settings.Current.InstallerKeepCount;
-            pendingPath = App.Settings.Current.UpdatePendingPath ?? "";
+            keep = SharedConfig.Current.InstallerKeepCount;
+            pendingPath = SharedConfig.Current.UpdatePendingPath ?? "";
         }
         catch (Exception ex)
         {

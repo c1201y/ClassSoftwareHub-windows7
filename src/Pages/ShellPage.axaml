@@ -291,6 +291,17 @@
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE943;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
+                        <!-- 2026-12-05 自 Win10 版移植的两个工具；缺了这两项，启动时会报「导航项与 ToolCatalog 不一致」 -->
+                        <fa:NavigationViewItem Content="二维码分享" Tag="qrcode">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8B7;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content=".NET 环境" Tag="dotnet-env">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE756;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
                         <fa:NavigationViewItem Content="系统镜像下载" Tag="mirror-download">
                             <fa:NavigationViewItem.IconSource>
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE896;" />

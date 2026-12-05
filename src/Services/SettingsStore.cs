@@ -804,7 +804,23 @@ public sealed class SettingsStore
         {
             EnsureNewSidebarModules();
             MigrateSidebarFooter();
+            MigrateAlwaysOnTop();
         }
+    }
+
+    /// <summary>
+    /// 一次性迁移：主窗口不再支持置顶（2026-12-05）。
+    /// 老存档里若开着 <see cref="AppSettings.AlwaysOnTop"/>，启动时清掉 —— 否则每次升级都会看到
+    /// "主界面又压在所有窗口最前面"，而设置页里已经没有那个开关了，用户无处可关。
+    /// 存档字段本身保留（Web 壳还在读写它，删字段会让旧壳报错）。
+    /// </summary>
+    private void MigrateAlwaysOnTop()
+    {
+        if (!Current.AlwaysOnTop) return;
+
+        Current.AlwaysOnTop = false;
+        Save();
+        Core.AppLog.Info("settings", "迁移｜主窗口置顶已关闭（该项已从设置页移除）");
     }
 
     /// <summary>

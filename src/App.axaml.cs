@@ -565,7 +565,33 @@ public partial class App : Application
         // 设备标识预热：Win10+ 要激活一次 WinRT 工厂（会加载 combase，毫秒级），
         // Win7 只读注册表与卷序列号。放后台线程，别顶到首帧；
         // 预热失败也不要紧 —— 首次发请求时惰性再算一次。
-        _ = System.Threading.Tasks.Task.Run(Services.DeviceIdentity.WarmUp);
+        _ = System.Threading.Tasks.Task.Run(Shared.Backend.DeviceIdentity.WarmUp);
+
+        // 共享层的联网后端要建"带鉴权"的客户端；两个仓库的鉴权类名不同，由这里一行装进来。
+        Shared.SharedHost.AuthWrapper =
+            static inner => new Services.License.ClientAuthHandler { InnerHandler = inner };
+
+        // 共享层的后台轮询（教室喊话）收到消息要回 UI 线程才能建窗口。
+        // Avalonia 的 Dispatcher.UIThread 在 Application 初始化后始终可用，Post 本身线程安全。
+        Shared.SharedHost.UiPost = static action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
+
+        // 共享层要读的那几项设置：它不认识 App（两侧是不同的类），由这里装一个"每次现取"的取数委托。
+        // ⚠️ 必须现取，不能在这里算一份快照存进闭包 —— 用户改了设置要立刻生效，重启才生效就是 bug。
+        Shared.SharedConfig.Provider = static () =>
+        {
+            var s = Settings.Current;
+            return new Shared.SharedSettings
+            {
+                AnnounceEnabled = s.AnnounceEnabled,
+                AnnounceIntervalSec = s.AnnounceIntervalSec,
+                AnnounceQuietMode = s.AnnounceQuietMode,
+                AnnounceSpeakText = s.AnnounceSpeakText,
+                DownloadFolder = s.DownloadFolder,
+                GithubDownloadRoute = s.GithubDownloadRoute,
+                InstallerKeepCount = s.InstallerKeepCount,
+                UpdatePendingPath = s.UpdatePendingPath ?? "",
+            };
+        };
 
         // 崩溃转储的启动状态在这里才落盘，不在 Program.Main 的 CrashDump.Init 里 ——
         // 本方法只有「确认是第一实例」才会走到，提前写会把会话目录建在第二实例的路径上。
@@ -811,7 +837,7 @@ public partial class App : Application
         // 靠它统计在线会把绝大多数设备漏掉。每分钟一次 GET /api/ping，只带设备码。
         try
         {
-            Services.PresenceService.Start();
+            Shared.Backend.PresenceHeartbeat.Start();
         }
         catch (Exception ex)
         {

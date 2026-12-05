@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -154,7 +155,7 @@ public static class DownloadService
     {
         get
         {
-            var custom = App.Settings.Current.DownloadFolder;
+            var custom = SharedConfig.Current.DownloadFolder;
             if (string.IsNullOrWhiteSpace(custom)) return DefaultDir;
 
             try
@@ -212,7 +213,7 @@ public static class DownloadService
             AutomaticDecompression = DecompressionMethods.All,
             // 并行分片需要同时建立多条连接，显式设置上限（默认不限制）
             MaxConnectionsPerServer = 16,
-            SslProtocols = Core.HttpTls.Protocols,   // Win7 默认不开 TLS 1.2
+            SslProtocols = global::ClassSoftwareHub.Shared.Platform.HttpTls.Protocols,   // Win7 默认不开 TLS 1.2
         };
         var client = new HttpClient(handler)
         {
@@ -239,6 +240,18 @@ public static class DownloadService
         if (string.IsNullOrWhiteSpace(url))
             throw new ArgumentException("下载地址为空。", nameof(url));
 
+        // ⚠️ 本站对象（oss://）必须先换票据（2026-11-27，桌面版先做、此次并入共享层）：
+        //    桶是私有的，直链一律 403；换完后的地址是 /api/dl?k=…，从它身上取不到文件名与扩展名，
+        //    所以文件名必须在换票**之前**用对象键定好。走这条链路时也不再让路由层碰它 ——
+        //    票据地址只对签发它的入口有效，套上加速镜像只会白试一遍。
+        IReadOnlyList<string>? directUrls = null;
+        if (OssDownloadRef.IsOssRef(url))
+        {
+            suggestedName ??= OssDownloadRef.FileNameOf(url);
+            url = await OssDownloadRef.ResolveAsync(url, ct).ConfigureAwait(false);
+            directUrls = new[] { url };
+        }
+
         var dir = string.IsNullOrWhiteSpace(directory) ? SaveDir : directory!;
         Directory.CreateDirectory(dir);
 
@@ -255,7 +268,9 @@ public static class DownloadService
         // ⛔ 必须保留完整的 DownloadCandidate（而不只是 Url 字符串）：
         //    自建节点的签名链接要求带 Referer / X-Api-Key，剥成字符串后这些头就丢了，
         //    探速和真下载都会被节点拒绝（表现为"明明有线路却全都不可用"）。
-        IReadOnlyList<DownloadCandidate> candidates = route switch
+        IReadOnlyList<DownloadCandidate> candidates = directUrls is not null
+            ? directUrls.Select(DownloadCandidate.Direct).ToList()
+            : route switch
         {
             DownloadRoute.Official => new[] { DownloadCandidate.Direct(url) },
             // ⚠️ Accelerated 与 Setting 都按设置解析（见 DownloadRoute.Accelerated 的说明）：

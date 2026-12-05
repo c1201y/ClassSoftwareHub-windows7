@@ -69,7 +69,7 @@ public static class MirrorSign
 
     // ⚠️ 代签入口含第三方边缘域（sign.*），刻意不挂 ClientAuthHandler：
     //    请求不带激活凭证，也不会在 401 时弹出激活对话框（见 GetSignedUrlAsync 的注释）。
-    private static readonly HttpClient Http = new HttpClient(Core.HttpTls.Handler())
+    private static readonly HttpClient Http = new HttpClient(global::ClassSoftwareHub.Shared.Platform.HttpTls.Handler())
     {
         Timeout = System.Threading.Timeout.InfiniteTimeSpan,
     };
