@@ -1,0 +1,63 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.DotNetPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
+
+    <!--
+      2026-12-05：自 Win10 版 Pages/Tools/DotNetPage.xaml 移植。
+      版式与原生控件映射照本工程既有约定：
+        CommunityToolkit SettingsCard → views:SettingsCard
+        AutoSuggestBox → TextBox（Win7 上没有输入建议，搜索行为一样）
+        InfoBar / ProgressRing → fa:InfoBar / fa:ProgressRing
+      结构照搬：顶部标题 + 搜索框 + 通知条 + 「本机」概览卡 + 按通道动态铺的组件卡。
+    -->
+
+    <Grid Background="Transparent">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="24,36,24,44">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="24" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="24" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="1" MaxWidth="960">
+                    <TextBlock Text=".NET 环境" FontSize="28" FontWeight="Bold" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="列出本机各路 .NET 运行时与 SDK 的安装情况，缺的、旧的从微软官方源补装。" />
+
+                    <TextBox x:Name="SearchBox" Width="320" Margin="0,16,0,0"
+                             HorizontalAlignment="Left"
+                             Watermark="搜索通道或组件"
+                             TextChanged="SearchBox_TextChanged" />
+
+                    <fa:InfoBar x:Name="NoticeBar" Margin="0,12,0,0" IsOpen="False" IsClosable="True" />
+
+                    <TextBlock Text="本机" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+
+                    <views:SettingsCard x:Name="OverviewCard" Header="已安装的 .NET">
+                        <views:SettingsCard.Description>
+                            <TextBlock x:Name="SummaryText" TextWrapping="Wrap" />
+                        </views:SettingsCard.Description>
+                        <Button x:Name="RefreshButton" Content="刷新" Click="Refresh_Click" />
+                    </views:SettingsCard>
+
+                    <StackPanel x:Name="ChannelPanel" />
+
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,20,0,0"
+                               Text="安装由微软安装程序完成，需要管理员权限，系统会弹一次确认；装完按提示重启即可。" />
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <StackPanel x:Name="LoadingPanel" Spacing="10" IsVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+            <fa:ProgressRing Width="28" Height="28" IsActive="True" HorizontalAlignment="Center" />
+            <TextBlock Text="正在读取版本清单…" FontSize="12" Opacity="0.7"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</platform:PageBase>

@@ -175,6 +175,22 @@ public static class ToolCatalog
             Desc = "校验文件：拖入即得 MD5 / SHA-1 / SHA-256 / SHA-512，可粘贴官方值自动核对；也可做 Base64、URL 编解码。",
             Glyph = "\uE943", Page = typeof(EncodingToolPage), Group = ToolGroup.System
         },
+        // 二维码分享（2026-12-05 自 Win10 版移植）：把链接或本机文件变成二维码，手机扫码打开/下载。
+        // ⚠️ 页面自己起一个临时 HTTP 服务，所以**没网也能用**（同一局域网即可）；有效期上限 10 分钟是原版口径。
+        new ToolDef
+        {
+            Id = "qrcode", Name = "二维码分享",
+            Desc = "把链接或本机文件生成二维码，手机扫码即可打开或下载；地址到期自动失效。",
+            Glyph = "\uE8B7", Page = typeof(QrCodeToolPage), Group = ToolGroup.System
+        },
+        // .NET 环境（2026-12-05 自 Win10 版移植）：列出本机运行时/SDK 的安装情况，缺的旧的从微软官方源补装。
+        // ⚠️ Win7 只能装到 .NET 6，装更高版本会失败 —— 那是系统限制，页面照实显示失败原因。
+        new ToolDef
+        {
+            Id = "dotnet-env", Name = ".NET 环境",
+            Desc = "查看本机各路 .NET 运行时与 SDK 的安装情况，缺的、旧的可从微软官方源补装。",
+            Glyph = "\uE756", Page = typeof(DotNetPage), Group = ToolGroup.System
+        },
         new ToolDef
         {
             Id = "autoshutdown", Name = "自动关机",

@@ -130,6 +130,9 @@
 
     <!-- Win7 上 WebView2 运行时止于 109.0.1518.x，SDK 必须配套，不能用到更新的 -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1587.40" />
+    <!-- 二维码分享（2026-12-05）：QR 矩阵生成用 QRCoder，与 Win10 版同一版本，别升。
+         ⚠️ 加了包必须同步 deps.json 到部署目录，否则运行时按清单找不到程序集（报 Could not load file or assembly）。 -->
+    <PackageReference Include="QRCoder" Version="1.4.3" />
 
     <!-- 屏幕亮度：笔记本内屏只认 WMI 的 WmiMonitorBrightnessMethods（与 Windows 自带亮度滑块同源） -->
     <PackageReference Include="System.Management" Version="8.0.0" />

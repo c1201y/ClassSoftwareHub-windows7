@@ -1,0 +1,136 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.QrCodeToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
+
+    <!--
+      2026-12-05：自 Win10 版 Pages/Tools/QrCodeToolPage.xaml 移植。
+      版式照搬：左侧「输入 + 文件 / 有效期 / 生成按钮」，右侧固定 240 的二维码位。
+      原版注释保留其意图：⛔ 二维码必须铺纯白底才扫得出，深色主题下白底刺眼也要铺；
+      ⛔ 空态不铺白，跟主题走。
+    -->
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="PageRoot" Margin="24,36,24,44">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="24" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="1" MaxWidth="960" Spacing="14">
+
+                <StackPanel x:Name="TitleBlock" Spacing="4">
+                    <TextBlock Text="二维码分享" FontSize="28" FontWeight="Bold" />
+                    <TextBlock FontSize="12.5" Opacity="0.65" TextWrapping="Wrap"
+                               Text="粘贴链接或选择一个文件，生成后手机扫码即可打开或下载。" />
+                </StackPanel>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左：内容与操作 -->
+                    <StackPanel Grid.Column="0" Spacing="10">
+
+                        <TextBox x:Name="InputBox" Watermark="粘贴链接，或把文件拖到这里"
+                                 TextWrapping="Wrap" AcceptsReturn="False"
+                                 TextChanged="Input_TextChanged" />
+
+                        <TextBlock x:Name="DetectText" FontSize="12" Opacity="0.6"
+                                   TextWrapping="Wrap" Margin="2,0,0,0" />
+
+                        <TextBlock Text="分享内容" FontSize="14" FontWeight="SemiBold"
+                                   Margin="0,10,0,-2" />
+
+                        <views:SettingsCard Header="文件" Description="手机扫码后从本机下载这个文件。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE8A5;" />
+                            </views:SettingsCard.HeaderIcon>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <StackPanel x:Name="DropEmpty" Orientation="Horizontal" Spacing="10"
+                                            VerticalAlignment="Center">
+                                    <Button Content="选择文件" Click="PickFile_Click" />
+                                    <TextBlock Text="或者把文件拖到窗口里" FontSize="12" Opacity="0.6"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="DropPicked" Orientation="Horizontal" Spacing="8"
+                                            VerticalAlignment="Center" IsVisible="False">
+                                    <TextBlock x:Name="PickedName" FontSize="12.5" MaxWidth="260"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button Content="移除" Padding="6,2" Click="ClearFile_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </views:SettingsCard>
+
+                        <views:SettingsCard Header="有效期" Description="到期后地址自动失效，需要重新生成。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE823;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ExpiryBox" MinWidth="140">
+                                <ComboBoxItem Content="1 分钟" />
+                                <ComboBoxItem Content="2 分钟" />
+                                <ComboBoxItem Content="5 分钟" />
+                                <ComboBoxItem Content="10 分钟" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                            <Button x:Name="GenerateButton" Content="生成二维码" Classes="accent"
+                                    Click="Generate_Click" />
+                            <Button x:Name="SaveButton" Content="下载图片" IsEnabled="False"
+                                    Click="Save_Click" />
+                            <Button x:Name="CopyButton" Content="复制链接" IsEnabled="False"
+                                    Click="Copy_Click" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="StatusText" FontSize="12" Opacity="0.6"
+                                   TextWrapping="Wrap" Margin="2,0,0,0" />
+                    </StackPanel>
+
+                    <!-- 右：二维码 -->
+                    <StackPanel Grid.Column="1" Margin="24,0,0,0" Spacing="8" VerticalAlignment="Top">
+
+                        <Grid Width="240" Height="240">
+                            <!-- 空态跟主题走，不铺白，避免深色下刺眼 -->
+                            <Border x:Name="EmptyBox" CornerRadius="8"
+                                    Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <fa:FontIcon Glyph="&#xE8B7;" FontSize="28"
+                                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock Text="生成后显示二维码" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 二维码必须纯白底才扫得出，只在生成后铺 -->
+                            <Border x:Name="QrPaper" CornerRadius="8" Background="White"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                    IsVisible="False">
+                                <Image x:Name="QrImage" Width="212" Height="212" Stretch="Uniform" />
+                            </Border>
+                        </Grid>
+
+                        <TextBlock x:Name="CountdownText" FontSize="12" Opacity="0.65"
+                                   HorizontalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PayloadText" FontSize="11.5" Opacity="0.55" TextWrapping="Wrap"
+                                   MaxHeight="32" TextTrimming="CharacterEllipsis"
+                                   TextAlignment="Center" Width="240" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</platform:PageBase>
+

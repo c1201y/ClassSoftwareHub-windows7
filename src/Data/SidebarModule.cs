@@ -117,6 +117,10 @@ public static class SidebarModules
         new() { Id = "encoding", Name = "编码 / 哈希转换", ShortName = "编码", LongName = "编码校验", Glyph = "\uE943", Kind = SidebarModuleKinds.Window, WindowTool = "hash-check", Note = "弹出小浮窗做哈希校验：拖入文件即出 MD5 / SHA-1 / SHA-256 / SHA-512，粘贴官方校验值自动比对" },
         new() { Id = "mirror-download", Name = "系统镜像下载", ShortName = "镜像", Glyph = "\uE896", Kind = SidebarModuleKinds.Page, Page = typeof(Pages.Tools.MirrorToolPage) },
 
+        // 二维码分享（2026-12-05 自 Win10 版移植）：拉出主界面并跳到那一页 —— 选文件、看倒计时都要地方。
+        // 与上面「查阅单词」同样**不**走 revision 自动补入：侧边栏位置很贵，要用的人自己去「侧边布局」勾。
+        new() { Id = "qrcode", Name = "二维码分享", ShortName = "二维码", LongName = "二维码分享", Glyph = "\uE8B7", Kind = SidebarModuleKinds.Page, Page = typeof(Pages.Tools.QrCodeToolPage), Note = "把链接或本机文件变成二维码，手机扫码打开或下载" },
+
         // 文件快搜：独立浮窗，点一下就搜本机文件，不必拉主界面。
         // Kind 仍走 Window（独立窗口）；ToolSidebarWindow 按 WindowTool 分派到 FileSearchWindow。
         new() { Id = "file-search", Name = "文件快搜", ShortName = "找文件", Glyph = "\uE721", Kind = SidebarModuleKinds.Window, WindowTool = "file-search", Note = "在独立浮窗中搜索本机文件与文件夹，不必打开主界面" },
