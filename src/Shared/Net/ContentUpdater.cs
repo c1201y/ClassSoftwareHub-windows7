@@ -45,7 +45,7 @@ public static class ContentUpdater
 
     private static HttpClient CreateClient()
     {
-        var handler = Core.HttpTls.Handler();
+        var handler = global::ClassSoftwareHub.Shared.Platform.HttpTls.Handler();
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
         // ⚠️ User-Agent 的版本必须取自 ShellConfig.ShellVersion，
         //    写死固定值会向服务端自报一个不存在的版本，排查日志时会误导人。

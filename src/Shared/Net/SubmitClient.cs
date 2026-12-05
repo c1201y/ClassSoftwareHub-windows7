@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using ClassSoftwareHub.Desktop.Core;
+using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -99,7 +100,7 @@ internal static class SubmitClient
     private static HttpClient CreateClient()
     {
         // 走 OfficialApi：自带构建标识与激活凭证，未授权时由授权闸门负责弹窗
-        var client = Core.OfficialApi.Create(timeoutSeconds: 20);
+        var client = SharedHost.CreateApiClient(20);
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"ClassSoftwareHub/{ShellConfig.ShellVersion} submit");
         return client;
     }

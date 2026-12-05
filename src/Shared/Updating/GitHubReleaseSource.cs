@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using ClassSoftwareHub.Desktop.Core;
+using ClassSoftwareHub.Shared.Updating;
 
 namespace ClassSoftwareHub.Desktop.Services.Updating;
 
@@ -21,7 +22,7 @@ public sealed class GitHubReleaseSource : IUpdateSource
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        SslOptions = Core.HttpTls.SslOptions(),   // Win7 默认不开 TLS 1.2
+        SslOptions = global::ClassSoftwareHub.Shared.Platform.HttpTls.SslOptions(),   // Win7 默认不开 TLS 1.2
     })
     {
         Timeout = TimeSpan.FromSeconds(30),
@@ -87,7 +88,7 @@ public sealed class GitHubReleaseSource : IUpdateSource
             // GitHub 那个「Pre-release」复选框 **和** tag 名里读出来的预发布，两者取或。
             // 只信复选框的话，发版时忘了勾 → `dv1.2.0-insider1.0` 会被当成正式版推给 stable 通道
             // 的所有用户，而界面还会把它标成"正式版"，客户端无从察觉。
-            var prerelease = GetBool(item, "prerelease") || LooksPrerelease(tag);
+            var prerelease = GetBool(item, "prerelease") || ReleaseTagRules.LooksPrerelease(tag);
 
             // 正式版通道：只要非预发布；预览版通道：预发布 + 正式版（预览用户也能跟上正式版）
             if (channel == UpdateChannel.Stable && prerelease) continue;
@@ -155,7 +156,7 @@ public sealed class GitHubReleaseSource : IUpdateSource
             // 资产名原样来自远端，而它随后会被拼成落盘路径（Path.Combine 遇根路径会丢掉基目录）、
             // 最后还会被执行 —— 所以在这里就拒绝掉路径穿越与非法文件名字符。
             // 同一份代码库里 ContentUpdater.ParseManifest 恰恰做了同样的校验，这里不能漏。
-            if (!IsSafeAssetName(name)) continue;
+            if (!ReleaseTagRules.IsSafeAssetName(name)) continue;
 
             var size = a.TryGetProperty("size", out var s) && s.TryGetInt64(out var sv) ? sv : 0;
             var digest = GetString(a, "digest");   // 形如 "sha256:xxxx"（新版 API 才有）
@@ -265,41 +266,6 @@ public sealed class GitHubReleaseSource : IUpdateSource
         if (!name.EndsWith(".md5", StringComparison.OrdinalIgnoreCase)) return false;
         var owner = name[..^".md5".Length];
         return all.Any(a => string.Equals(a.Name, owner, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>
-    /// 从 tag 读出"这是预发布"：<c>dv1.0.0-insider1.1</c> 这种。
-    /// 与 GitHub 的 Pre-release 复选框**取或**，避免发版时忘了勾就把内部构建推给正式版用户。
-    ///
-    /// ⚠️ 刻意**不用**"名字里有 <c>-</c> 就算预发布"：存在 <c>win7-dv1.0.0</c> 这种
-    ///    带前缀的 tag，那会让正式版被误判成预发布（前缀当前为空，但别把这条路堵死）。
-    ///    所以只认明确的预发布记号。
-    /// </summary>
-    private static bool LooksPrerelease(string tag) =>
-        tag.Contains("insider", StringComparison.OrdinalIgnoreCase) ||
-        tag.Contains("-beta", StringComparison.OrdinalIgnoreCase) ||
-        tag.Contains("-rc", StringComparison.OrdinalIgnoreCase) ||
-        tag.Contains("-preview", StringComparison.OrdinalIgnoreCase) ||
-        tag.Contains("-pre", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// 资产名能不能安全地当文件名用（它会被 Path.Combine 成落盘路径、随后被执行）。
-    /// 拒绝：根路径、<c>..</c> 段、非法文件名字符、过长的名字。
-    /// </summary>
-    private static bool IsSafeAssetName(string name)
-    {
-        if (name.Length == 0 || name.Length > 180) return false;
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
-        if (name.Contains("..", StringComparison.Ordinal)) return false;
-        if (Path.IsPathRooted(name)) return false;
-
-        // 这个名字最终会被拼进 cmd 命令行（UpdateService.LaunchThroughCmd）：
-        //  - '%' 是 cmd 在**引号里也照样展开**的（%PATH% 之类），会把路径替换掉；
-        //  - '!' 在延迟扩展下会被吃掉（RunInstaller 为此做了降级，但能避免就避免）；
-        //  - '"' 由 GetInvalidFileNameChars 挡住，剩下的 & | < > 因为整段被引号包住而无害。
-        if (name.IndexOfAny(new[] { '%', '^', '!' }) >= 0) return false;
-
-        return true;
     }
 
     // ── 小工具 ──────────────────────────────────────────────────

@@ -60,7 +60,7 @@ public sealed class UpdateService
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        SslOptions = Core.HttpTls.SslOptions(),   // Win7 默认不开 TLS 1.2，必须显式指定
+        SslOptions = global::ClassSoftwareHub.Shared.Platform.HttpTls.SslOptions(),   // Win7 默认不开 TLS 1.2，必须显式指定
     })
     {
         Timeout = Timeout.InfiniteTimeSpan,   // 下载大文件不设总超时，靠 CancellationToken 控制

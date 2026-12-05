@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -114,7 +115,7 @@ public static class GithubRoute
     private static readonly HttpClient ProbeHttp = new(new HttpClientHandler
     {
         AllowAutoRedirect = true,
-        SslProtocols = Core.HttpTls.Protocols,
+        SslProtocols = global::ClassSoftwareHub.Shared.Platform.HttpTls.Protocols,
     })
     {
         Timeout = Timeout.InfiniteTimeSpan,     // 靠下面的 CancellationToken 控制
@@ -125,7 +126,7 @@ public static class GithubRoute
     private static DateTime _autoAt;
 
     /// <summary>当前设置（认不出的值当 GitHub 源）。</summary>
-    public static string Current => GithubRoutes.Normalize(App.Settings.Current.GithubDownloadRoute);
+    public static string Current => GithubRoutes.Normalize(SharedConfig.Current.GithubDownloadRoute);
 
     /// <summary>三条路径的中文名，界面上显示/写日志都用它。</summary>
     public static string DisplayName(string route) => GithubRoutes.Normalize(route) switch
@@ -169,6 +170,17 @@ public static class GithubRoute
     }
 
     /// <summary>只取域名（日志里看"走了哪一家"就够，不必把带签名的整条 URL 铺进去）。</summary>
+    /// <summary>
+    /// 只要加速后的 URL 列表（桌面版 DownloadService 用）。与 <see cref="ResolveAsync"/> 同一套选路，
+    /// 只是把候选对象摊平成字符串。
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ResolveAcceleratedAsync(
+        string url, CancellationToken ct = default)
+    {
+        var candidates = await ResolveAsync(url, ct).ConfigureAwait(false);
+        return candidates.Select(c => c.Url).ToList();
+    }
+
     internal static string HostOf(string url)
     {
         try { return new Uri(url).Host; } catch { return url; }

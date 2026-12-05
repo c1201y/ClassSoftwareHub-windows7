@@ -10,6 +10,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
+using ClassSoftwareHub.Shared;
+
 namespace ClassSoftwareHub.Desktop.Services;
 
 /// <summary>上传用途：软件包（私有、下载要过票据闸门）还是图标（小图、公开只读）。</summary>
@@ -89,7 +91,7 @@ public static class OssUpload
 
     /// <summary>大文件上传可能很久：总取消交给调用方的 CancellationToken，
     /// 传输停滞另由 PutAsync 的 60 秒空闲看门狗兜住。</summary>
-    private static readonly HttpClient Http = Core.OfficialApi.Create(timeoutSeconds: 0);
+    private static readonly HttpClient Http = global::ClassSoftwareHub.Shared.SharedHost.CreateApiClient(0);
 
     private sealed record SignedTarget(string Url, string Key, string ContentType, int OrphanMinutes);
 

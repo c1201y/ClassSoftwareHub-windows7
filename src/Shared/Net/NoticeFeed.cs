@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,13 +34,6 @@ namespace ClassSoftwareHub.Desktop.Services;
 /// ⛔ 这里只**读**，不写、不上报。别加任何"已读回传"，那会让它变成需要后端配合的云控，
 ///    这条通道最大的优点（零对接）当场消失。
 /// </para>
-///
-/// <para>
-/// 移植说明（Win7）：公告列表会落盘到
-///    <c>%LOCALAPPDATA%\ClassSoftwareHub\notice-cache.json</c> 作为断网兜底（<c>SaveCache</c>），
-///    但**不写**上游的 <c>notice-base.txt</c>：上次连通的线路只在本次运行内记住，
-///    不跨进程保留，避免把某次临时可达的线路固化成以后每次的起点。
-/// </para>
 /// </summary>
 public static class NoticeFeed
 {
@@ -46,11 +41,11 @@ public static class NoticeFeed
     public const string RepoOwner = "c1201y";
     public const string RepoName = "ClassSoftwareHub-Desktop";
 
-    /// <summary>仓库里的目录名。中文目录在 URL 里要单独编码，见 <see cref="FetchAsync"/>。</summary>
+    /// <summary>仓库里的目录名。中文目录在 URL 里要单独编码，见 <see cref="FileUrlPath"/>。</summary>
     private const string DirName = "公告";
 
     /// <summary>
-    /// 内容入口，按顺序回退。与 <c>GithubContentSync</c> 的线路同一套，
+    /// 内容入口，按顺序回退。与 <c>GithubContentSync.RawTemplates</c> 同一套线路，
     /// 但那边要 commit sha（先查一次接口），这里用分支名 —— 公告不需要精确到某个提交，
     /// 少一次请求更重要（首页每次启动都会来问一次）。
     ///
@@ -65,10 +60,6 @@ public static class NoticeFeed
         "https://gh-proxy.com/https://raw.githubusercontent.com/{0}/{1}/main/{2}",
     };
 
-    /// <summary>
-    /// 四条线路共用这一个 <see cref="HttpClient"/> ⇒ TLS 配置只需在构造处做一次，
-    /// 4 条线路全部覆盖（见 <see cref="CreateClient"/>）。
-    /// </summary>
     private static readonly HttpClient Http = CreateClient();
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -89,18 +80,6 @@ public static class NoticeFeed
     /// <summary>一直没拉成功时的重试间隔。短一点：刚开机网络可能还没起来，不能一失败就锁十分钟。</summary>
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(2);
 
-    /// <summary>
-    /// 上次成功的入口序号。-1 = 还没成功过。
-    ///
-    /// <para>
-    /// ⚠️ 为什么必须记：本机实测 raw 硬超时（6 秒连接超时）、jsDelivr 的 SSL 直接断，
-    ///    只有 gh-proxy 通。不记的话每次启动都要白等那两个失败的，公告要七八秒后才冒出来。
-    ///    上游把它写在 <c>notice-base.txt</c> 里跨进程保留；本移植版不落盘，只在**本次运行内**记住
-    ///    （同一进程里首页来回切仍然受益）。
-    /// </para>
-    /// </summary>
-    private static int _preferredBase = -1;
-
     /// <summary>该不该再拉一次。</summary>
     private static bool ShouldFetch(DateTimeOffset now, bool force)
     {
@@ -110,12 +89,21 @@ public static class NoticeFeed
         return true;
     }
 
+    private static string CacheFile => Path.Combine(AppPaths.DataDir, "notice-cache.json");
+
+    private static readonly JsonSerializerOptions DiskJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = false,
+    };
+
     /// <summary>
     /// 取当前该显示的公告（已按时间窗过滤、按 id 去重）。**不会抛异常**，最差返回空列表。
     ///
     /// <para>
     /// ⚠️ <paramref name="version"/> 传 <see cref="ShellConfig.ShellVersion"/>。预览版的号里带
-    ///    <c>-insider1.x</c>，所以预览版要单独建一个同名文件才看得到版本专属公告 —— 这是有意的：
+    ///    <c>-insider1.9</c>，所以预览版要单独建一个同名文件才看得到版本专属公告 —— 这是有意的：
     ///    预览版和正式版面对的公告本来就不该一样。
     /// </para>
     /// </summary>
@@ -141,7 +129,7 @@ public static class NoticeFeed
             var files = new List<string>();
             if (version.Length > 0) files.Add(version + ".json");
 
-            // ⚠️ 预览版的号长这样：1.2.0-insider1.10。公告要按发行版本（1.2.0）写 ——
+            // ⚠️ 预览版的号长这样：1.2.0-insider1.9。公告要按发行版本（1.2.0）写 ——
             //    否则每推一个预览版都得复制一份公告，两份迟早写出不一样的正文。
             //    所以再收敛一层：完整号 → 主版本 → all.json，越往后越宽。
             var dash = version.IndexOf('-');
@@ -223,15 +211,20 @@ public static class NoticeFeed
 
     // ────────────────────────── 取一个文件 ──────────────────────────
 
+    /// <summary>上次成功的入口序号。-1 = 还没成功过。</summary>
+    private static string BaseFile => Path.Combine(AppPaths.DataDir, "notice-base.txt");
+
     /// <summary>
     /// 按「上次成功的优先」排可能性。
     ///
-    /// ⚠️ 记的是本次运行内上次成功的线路（见 <see cref="_preferredBase"/>）。
+    /// ⚠️ 为什么必须记：本机实测 raw 硬超时（6 秒连接超时）、jsDelivr 的 SSL 直接断，
+    ///    只有 gh-proxy 通。不记的话每次启动都要白等那两个失败的，公告要七八秒后才冒出来。
+    ///    跟 <c>GithubContentSync</c> 的 content-base.txt 是同一个套路。
     /// </summary>
     private static IEnumerable<int> Candidates()
     {
-        var preferred = _preferredBase;
-        if (preferred >= 0 && preferred < Templates.Length)
+        var preferred = ReadPreferredBase();
+        if (preferred >= 0)
         {
             yield return preferred;
             for (var i = 0; i < Templates.Length; i++)
@@ -242,8 +235,34 @@ public static class NoticeFeed
         for (var i = 0; i < Templates.Length; i++) yield return i;
     }
 
-    /// <summary>记下这次成功的入口。只影响本次运行的线路顺序，失败了也无所谓。</summary>
-    private static void RememberBase(int index) => _preferredBase = index;
+    private static int ReadPreferredBase()
+    {
+        try
+        {
+            if (!File.Exists(BaseFile)) return -1;
+            var text = File.ReadAllText(BaseFile).Trim();
+            return int.TryParse(text, out var index) && index >= 0 && index < Templates.Length ? index : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>记下这次成功的入口。写盘失败无所谓，下次多试几条而已。</summary>
+    private static void RememberBase(int index)
+    {
+        try
+        {
+            if (ReadPreferredBase() == index) return;
+            Directory.CreateDirectory(AppPaths.DataDir);
+            File.WriteAllText(BaseFile, index.ToString(), new UTF8Encoding(false));
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
 
     /// <summary>
     /// 取仓库里 <c>公告/{file}</c> 的正文。文件不存在返回 <c>null</c>；
@@ -291,16 +310,7 @@ public static class NoticeFeed
         return null;
     }
 
-    // ── 落盘（断网兜底）──────────────────────────────────────────────────
-
-    /// <summary>公告缓存：拉取成功时写一份，全部线路失败时读回来。</summary>
-    private static string CacheFile => System.IO.Path.Combine(AppPaths.DataDir, "notice-cache.json");
-
-    private static readonly JsonSerializerOptions DiskJson = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-    };
+    // ────────────────────────── 本地缓存 ──────────────────────────
 
     /// <summary>
     /// 落盘一份，供断网时用。写失败不报错 —— 公告拉不到缓存不影响任何功能，
@@ -310,9 +320,9 @@ public static class NoticeFeed
     {
         try
         {
-            System.IO.Directory.CreateDirectory(AppPaths.DataDir);
-            System.IO.File.WriteAllText(CacheFile,
-                JsonSerializer.Serialize(items, DiskJson), new System.Text.UTF8Encoding(false));
+            Directory.CreateDirectory(AppPaths.DataDir);
+            File.WriteAllText(CacheFile,
+                JsonSerializer.Serialize(items, DiskJson), new UTF8Encoding(false));
         }
         catch
         {
@@ -324,8 +334,8 @@ public static class NoticeFeed
     {
         try
         {
-            if (!System.IO.File.Exists(CacheFile)) return new List<NoticeItem>();
-            var text = System.IO.File.ReadAllText(CacheFile);
+            if (!File.Exists(CacheFile)) return new List<NoticeItem>();
+            var text = File.ReadAllText(CacheFile);
             return JsonSerializer.Deserialize<List<NoticeItem>>(text, DiskJson) ?? new List<NoticeItem>();
         }
         catch
@@ -341,12 +351,6 @@ public static class NoticeFeed
             ConnectTimeout = TimeSpan.FromSeconds(6),
             AutomaticDecompression = DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-
-            // ⚠️ Win7 的 Schannel 默认不协商 TLS 1.2（要装补丁 + 改注册表才默认开）。
-            //    这里必须显式给协议集合，否则未打补丁的教室机上 4 条线路全部握手失败 ——
-            //    表现就是"公告永远不出现"，而日志里只有一句 SSL 错误。
-            //    与仓库其余网络模块同一口径，统一走 Core.HttpTls（Win11 上自动带上 TLS 1.3）。
-            SslOptions = HttpTls.SslOptions(),
         })
         {
             Timeout = TimeSpan.FromSeconds(12),
