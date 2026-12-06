@@ -174,6 +174,7 @@ internal static class Program
 
         CheckElevatedArtifact();
         CheckMarkdownToHtml();
+        CheckColorMath();
 
         Console.WriteLine(new string('-', 60));
         Console.WriteLine(_failed == 0 ? "全部通过。" : $"失败 {_failed} 项。");
@@ -281,5 +282,43 @@ internal static class Program
         var fence = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("```csharp\nvar a = 1;\n```");
         Check("Markdown 围栏代码块渲染为 pre/code",
             fence.Contains("<pre><code class=\"language-csharp\">") && fence.Contains("var a = 1;"));
+    }
+
+    /// <summary>
+    /// 2026-12-06：颜色转换工具的色彩数学。重点是 RGB↔HSL 往返不失真、HEX 解析容错。
+    /// </summary>
+    private static void CheckColorMath()
+    {
+        // 纯红 / 纯绿 / 纯蓝的 HSL 是标准值，先钉死
+        var red = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(255, 0, 0);
+        Check("纯红 HSL 为 0/100/50", Math.Abs(red.H) < 0.05 && Math.Abs(red.S - 100) < 0.05 && Math.Abs(red.L - 50) < 0.05);
+
+        var green = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 255, 0);
+        Check("纯绿 HSL 色相为 120", Math.Abs(green.H - 120) < 0.05);
+
+        var blue = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 0, 255);
+        Check("纯蓝 HSL 色相为 240", Math.Abs(blue.H - 240) < 0.05);
+
+        // 灰色饱和度必须为 0
+        var gray = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(128, 128, 128);
+        Check("灰色饱和度为 0", Math.Abs(gray.S) < 0.05);
+
+        // HSL → RGB 往返（允许 ±1 的取整误差）
+        var (h, s, l) = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 120, 212);
+        var back = ClassSoftwareHub.Desktop.Services.ColorMath.HslToRgb(h, s, l);
+        Check("RGB→HSL→RGB 往返不失真",
+            Math.Abs(back.R - 0) <= 1 && Math.Abs(back.G - 120) <= 1 && Math.Abs(back.B - 212) <= 1);
+
+        // HEX 格式化与解析
+        Check("RGB 转 HEX 为小写带井号",
+            ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHex(0, 120, 212) == "#0078d4");
+
+        var parsed6 = ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("#0078D4");
+        Check("6 位 HEX 解析正确", parsed6 is { R: 0, G: 120, B: 212 });
+
+        var parsed3 = ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("f00");
+        Check("3 位 HEX 展开解析正确", parsed3 is { R: 255, G: 0, B: 0 });
+
+        Check("非法 HEX 返回 null", ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("zzz") is null);
     }
 }

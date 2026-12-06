@@ -37,6 +37,7 @@ public sealed partial class ImageConvertToolPage : PageBase
     }
 
     private readonly List<Item> _items = new();
+    private bool _ready;
 
     public ImageConvertToolPage()
     {
@@ -44,6 +45,7 @@ public sealed partial class ImageConvertToolPage : PageBase
         FormatBox.SelectedIndex = 0;
         // 构造时把质量标签、最长边可编辑状态、底色预览先按当前选项刷一遍，
         // 否则首屏显示的是 XAML 里的静态文字，与选项初始值可能对不上。
+        _ready = true;
         RefreshOptions();
     }
 
@@ -59,6 +61,10 @@ public sealed partial class ImageConvertToolPage : PageBase
 
     private void RefreshOptions()
     {
+        // ⚠️ XAML 里 Slider.Value="85" 会在 InitializeComponent 期间就触发 ValueChanged，
+        //    那时排在它后面的 BgPreview 等控件还没赋值 —— 不挡一下会 NRE（页面直接加载失败）。
+        if (!_ready) return;
+
         var fmt = SelectedFormat;
         QualityLabel.Text = $"质量 {QualitySlider.Value:0}%";
         QualitySlider.IsEnabled = fmt != "png";
