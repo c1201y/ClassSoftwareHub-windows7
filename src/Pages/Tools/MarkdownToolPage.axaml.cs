@@ -77,6 +77,8 @@ Console.WriteLine(""Hello, Markdown"");
             var text = Editor.Text ?? "";
             var fg = this.FindResource("TextFillColorPrimaryBrush") as Avalonia.Media.Brush;
             MarkdownText.Apply(PreviewHost, text, fg, 14, 24);
+            // 排障/自测用：预览到底生成了几个控件（UIA 读不到 StackPanel 里的文字，靠这条判断有没有渲染）
+            AppLog.Debug("markdown", $"预览已渲染｜控件数={PreviewHost.Children.Count}｜字符数={text.Length}");
         }
         catch (Exception ex)
         {
