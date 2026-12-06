@@ -1,0 +1,79 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.TypedownWindow">
+
+    <!--
+      新版写作窗（自上游 dv1.2.3-insider1.4 移植，2026-12-06）。
+      编辑器本体是 Typedown 的网页前端（WebTools/typedown，MIT，版权归原作者），
+      标题栏、命令条、文件对话框全部原生（Avalonia 控件）。
+
+      · WebView2 承载走本地 WebSheetHost（自建 WS_CHILD 子窗口，与 ToolHostPage 同一套惯例）。
+      · 与 MarkdownWindow（旧写作窗）并存，不替换 —— 旧窗是 TextBox 自研实现，
+        网页版出问题时用户仍有一条能用的路。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="AppTitleBar" Height="32">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                <fa:FontIcon Glyph="&#xE70F;" FontSize="13" Opacity="0.85" />
+                <TextBlock x:Name="TitleText" Text="Markdown 文档" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Button x:Name="CaptionCloseButton" Classes="caption close"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,0,4,0" Click="CaptionClose_Click">
+                <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" />
+            </Button>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="12,4,12,4">
+            <Button x:Name="OpenButton" Content="打开" Click="Open_Click" />
+            <Button x:Name="SaveButton" Content="保存" Click="Save_Click" />
+            <Button x:Name="FindButton" Content="查找" Click="Find_Click" />
+            <Button x:Name="ViewButton" Content="视图" Click="View_Click" />
+            <Button x:Name="MoreButton" Content="更多" Click="More_Click" />
+        </StackPanel>
+
+        <Grid x:Name="FindBar" Grid.Row="2" Margin="12,0,12,6" IsVisible="False">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="FindBox" Watermark="查找" KeyDown="FindBox_KeyDown" />
+            <TextBox x:Name="ReplaceBox" Grid.Column="1" Watermark="替换为" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+                <Button Content="上一个" Click="FindPrev_Click" />
+                <Button Content="下一个" Click="FindNext_Click" />
+                <Button Content="替换" Click="Replace_Click" />
+                <Button Content="全部替换" Click="ReplaceAll_Click" />
+                <Button Content="关闭" Click="FindClose_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 网页编辑器占位：WebSheetHost 的子窗口按这里的物理坐标摆（见 Reposition）。 -->
+        <Border x:Name="Host" Grid.Row="3" />
+
+        <Grid Grid.Row="4" Margin="12,4,12,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="FileStatusText" FontSize="11.5" Opacity="0.55"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="未命名" />
+
+            <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="11.5" Opacity="0.5"
+                       VerticalAlignment="Center" Text="0 行 · 0 字" />
+        </Grid>
+    </Grid>
+</Window>

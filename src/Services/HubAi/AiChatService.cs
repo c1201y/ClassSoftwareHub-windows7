@@ -81,6 +81,9 @@ public sealed class AiChatService
     /// <summary>不含摘要的原始 system 提示 —— 每次重拼摘要都从它起算，避免摘要层层叠加。</summary>
     private string? _baseSystemPrompt;
 
+    /// <summary>当前 system 提示用的助手模板（设置页「助手模板」）。模板变了才重建 system 提示。</summary>
+    private string? _promptTemplateId;
+
     /// <summary>攒到多少字符才开始压缩。太小会"每轮都调一次模型"，太大等于没压。</summary>
     private const int SummarizeTriggerChars = 3000;
 
@@ -455,7 +458,16 @@ public sealed class AiChatService
 
     private void EnsureSystemPrompt(MachineSnapshot snapshot, IReadOnlyList<ToolDefinition>? tools = null)
     {
-        if (_messages.Count > 0 && _messages[0].Role == "system") return;
+        // 助手模板（自上游 dv1.2.4 移植）：设置页切换后，已存在的会话也要换到新预设 ——
+        // 记下当前模板，不一致就把旧 system 摘掉重建（历史正文不受影响）。
+        var templateId = App.Settings.Current.HubAiTemplate;
+
+        if (_messages.Count > 0 && _messages[0].Role == "system")
+        {
+            if (string.Equals(_promptTemplateId, templateId, StringComparison.Ordinal)) return;
+            _messages.RemoveAt(0);
+            AppLog.Info("hubai", $"助手模板已切换为 {templateId}，重建系统提示");
+        }
 
         var hasTools = tools is { Count: > 0 };
 
@@ -464,8 +476,9 @@ public sealed class AiChatService
 
         // 摘要要拼在**原始提示**之后，所以先把原始提示记下来（见 ApplySummary）
         var prompt = BuildSystemPrompt(MachineDigest.ToPrompt(snapshot), App.Settings.Current.UserDisplayName,
-                                       hasTools, hasActions);
+                                       hasTools, hasActions, templateId);
         _baseSystemPrompt = prompt;
+        _promptTemplateId = templateId;
 
         _messages.Insert(0, AiMessage.System(prompt));
     }
@@ -493,7 +506,8 @@ public sealed class AiChatService
     /// 这不破坏上面第一条 —— 按钮是给**用户**点的，点了才算用户自己的操作；模型本身仍然什么都不改。
     /// </para>
     /// </summary>
-    private static string BuildSystemPrompt(string digest, string? userName, bool hasTools, bool hasActions)
+    private static string BuildSystemPrompt(string digest, string? userName, bool hasTools, bool hasActions,
+                                            string templateId)
     {
         // ⚠️ 移植：上游用 C# 11 的原始字符串（$"""..."""），net6 + LangVersion 10 不支持 ⇒
         //    改成逐字字符串（@"..."）拼接；换行与缩进语义保持与上游一致。
@@ -534,7 +548,37 @@ public sealed class AiChatService
                "- 需要分点时用列表，不要把一段话堆在一起。\n" +
                "- ⛔ 不要把「我要做什么」的过程写进回答里（例如\"我可以尝试调用工具\"\"让我先查一下\"），直接给结果。\n\n" +
                "[使用者]\n" + who + "\n\n" +
+               TemplateSection(templateId) +
                "[本机数据]\n" + digest;
+    }
+
+    /// <summary>
+    /// 助手模板预设文案（自上游 dv1.2.4 移植）：default = 空（通用助手不附加任何段落）。
+    /// ⛔ 文案照上游原文一字不改。
+    /// </summary>
+    private static string TemplateSection(string templateId)
+    {
+        // ⚠️ 移植：同 BuildSystemPrompt —— 上游是原始字符串，这里改逐字字符串拼接；
+        //    上游原始字符串每段以换行结尾，这里逐行补 \n，语义一致。
+        return templateId switch
+        {
+            "course" =>
+                "[助手模板：课件助手]\n" +
+                "- 按课堂讲解组织回答：先给知识点，再给例题或板书提纲，最后留一句课堂小结。\n" +
+                "- 语言面向学生，术语第一次出现时用一句话解释；不要堆无关背景。\n" +
+                "- 数学、物理内容要写出规范表达式和已知条件。\n",
+            "solver" =>
+                "[助手模板：解题助手]\n" +
+                "- 先给解题思路与步骤，再给最终答案；步骤之间标明依据。\n" +
+                "- 数学题使用规范表达式，必要时给出定义域、单位和易错点。\n" +
+                "- 题目条件不足时，先说明缺什么，不要强行假设。\n",
+            "coder" =>
+                "[助手模板：代码助手]\n" +
+                "- 给出可运行的代码片段，说明依赖、入口和使用方式；注释保持简洁。\n" +
+                "- 指出代码的边界条件、异常处理与可能风险；不要省略关键错误处理。\n" +
+                "- 优先使用当前平台通用写法，避免引入用户环境里不存在的依赖。\n",
+            _ => "",
+        };
     }
 
     /// <summary>

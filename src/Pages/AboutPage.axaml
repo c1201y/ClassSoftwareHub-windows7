@@ -43,6 +43,16 @@
                     <TextBlock x:Name="VersionText" VerticalAlignment="Center" Opacity="0.7" />
                 </views:SettingsCard>
 
+                <!-- 星海入口（自上游 dv1.2.3-insider1.1 移植）：应用信息改为点击后出现的弹层 -->
+                <views:SettingsCard Header="星海" ShowActionIcon="True"
+                                    Description="进入应用信息与致谢的星空视图。"
+                                    PointerPressed="AmbientCard_PointerPressed">
+                    <views:SettingsCard.HeaderIcon>
+                        <fa:FontIcon Glyph="&#xE774;" />
+                    </views:SettingsCard.HeaderIcon>
+                    <TextBlock Text="进入" VerticalAlignment="Center" Opacity="0.7" />
+                </views:SettingsCard>
+
                 <views:SettingsCard Header="版权信息" IsActionIconVisible="False">
                     <views:SettingsCard.HeaderIcon>
                         <fa:FontIcon Glyph="&#xE8A5;" />

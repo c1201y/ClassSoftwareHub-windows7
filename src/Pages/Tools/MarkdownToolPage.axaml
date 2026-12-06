@@ -1,0 +1,193 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fa="using:FluentAvalonia.UI.Controls"
+             x:Class="ClassSoftwareHub.Desktop.Pages.Tools.MarkdownToolPage">
+
+    <!--
+      Markdown 写作页（自上游 dv1.2.3-insider1.1 / insider1.2 移植）。
+
+      版式照上游：顶部一条工具条（窄窗口自动收进「更多」菜单），下面左编辑右呈现，
+      底部状态条贯穿整页；查找替换条按需出现。独立窗口与主界面共用这一套布局。
+
+      ⚠️ 偏离原版之处（WinUI → Avalonia，见 PORTING.md 4.x）：
+        · RichEditBox → TextBox（AcceptsReturn）。上游用它做「纯文本写作面」，
+          Avalonia 的 TextBox 本来就是纯文本，语义正好对上；
+          但因此**没有** RichEdit 的语法高亮能力 —— 上游那套逐行着色（PaintRange）
+          依赖 RichEdit 的字符格式，这里不做，改为等宽字体 + 预览区着色补偿。
+        · CommandBar / AppBarButton → 普通 Button + MenuFlyout（FA 没有 CommandBar）。
+        · ProgressRing 等一律用 FA 原生件。
+        · PDF 导出走 WebView2 的打印能力，Win7 上没装运行时则提示改用 HTML 导出。
+    -->
+    <Grid x:Name="PageRoot" Margin="24,28,24,16"
+          Background="Transparent"
+          DragDrop.AllowDrop="True"
+          DragDrop.DragOver="Root_DragOver" DragDrop.Drop="Root_Drop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="PageTitle" Grid.Row="0" Text="Markdown 工具"
+                   FontSize="28" FontWeight="Bold" Margin="0,0,0,6" />
+
+        <!-- ───────── 工具条 ───────── -->
+        <StackPanel Grid.Row="1" x:Name="Tools" Orientation="Horizontal" Spacing="2"
+                    HorizontalAlignment="Center" Margin="0,0,0,6">
+
+            <Button Content="打开" Click="Open_Click" ToolTip.Tip="打开一个 Markdown 文件" />
+            <Button Content="保存" Click="Save_Click" ToolTip.Tip="保存（Ctrl+S）" />
+
+            <Border Width="1" Margin="6,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+            <Button Content="加粗" Click="Bold_Click" ToolTip.Tip="加粗（Ctrl+B）" />
+            <Button Content="斜体" Click="Italic_Click" ToolTip.Tip="斜体（Ctrl+I）" />
+            <Button Content="代码" Click="Code_Click" />
+            <Button Content="标题" Click="Heading_Click" />
+            <Button Content="列表" Click="Bullet_Click" />
+            <Button Content="引用" Click="Quote_Click" />
+            <Button Content="链接" Click="Link_Click" />
+            <Button Content="图片" Click="Image_Click" />
+            <Button Content="表格" Click="Table_Click" />
+
+            <Border Width="1" Margin="6,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+            <Button Content="查找" Click="Find_Click" ToolTip.Tip="查找替换（Ctrl+F）" />
+
+            <Button Content="沉浸模式" Click="Stage_Click" ToolTip.Tip="全屏展示当前内容（Esc 退出）" />
+
+            <!-- 用 Typedown 编辑（自上游 dv1.2.3-insider1.4 移植）：网页编辑器窗口，
+                 旧编辑器保留不动 —— 网页版出问题时仍有一条退路。 -->
+            <Button Content="Typedown" Click="OpenTypedown_Click" ToolTip.Tip="用网页编辑器打开当前内容" />
+
+            <!-- 编辑区字体 / 字号（自上游 dv1.2.4 移植；上游是 AppBarButton + Flyout，
+                 这里照本页惯例换成普通 Button + Flyout）。选项在代码里手建（InitTypography）。 -->
+            <Button Content="字体">
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                        <StackPanel Width="248" Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="编辑字体" VerticalAlignment="Center" />
+                                <ComboBox x:Name="EditorFontBox" MinWidth="150"
+                                          SelectionChanged="EditorFont_Changed" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="字号" VerticalAlignment="Center" />
+                                <ComboBox x:Name="EditorSizeBox" MinWidth="150"
+                                          SelectionChanged="EditorSize_Changed" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+
+            <Button Content="视图">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuItem x:Name="SplitViewItem" Header="分栏" Tag="Split" Click="ViewModeItem_Click" />
+                        <MenuItem x:Name="EditViewItem" Header="仅编辑" Tag="EditOnly" Click="ViewModeItem_Click" />
+                        <MenuItem x:Name="PreviewViewItem" Header="仅预览" Tag="PreviewOnly" Click="ViewModeItem_Click" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+
+            <Button Content="更多">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuItem Header="另存为…" Click="SaveAs_Click" />
+                        <MenuItem Header="复制纯文本" Click="CopyPlain_Click" />
+                        <MenuItem Header="恢复默认分栏" Click="ResetSplit_Click" />
+                        <Separator />
+                        <MenuItem Header="导出文本" Click="ExportText_Click" />
+                        <MenuItem Header="导出 HTML" Click="ExportHtml_Click" />
+                        <MenuItem Header="导出 PDF" Click="ExportPdf_Click" />
+                        <Separator />
+                        <MenuItem Header="沉浸模式" Click="Stage_Click" />
+                        <MenuItem Header="用 Typedown 编辑" Click="OpenTypedown_Click" />
+                        <MenuItem Header="工作台（原生编辑 + 网页预览）" Click="OpenStudio_Click" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </StackPanel>
+
+        <!-- ───────── 查找替换条 ───────── -->
+        <Grid x:Name="FindBar" Grid.Row="2" IsVisible="False" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="FindBox" Grid.Column="0" Watermark="查找" KeyDown="FindBox_KeyDown" />
+
+            <TextBox x:Name="ReplaceBox" Grid.Column="2" Watermark="替换为" />
+
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                <Button Content="上一个" Click="FindPrev_Click" />
+                <Button Content="下一个" Click="FindNext_Click" />
+                <Button Content="替换" Click="Replace_Click" />
+                <Button Content="全部替换" Click="ReplaceAll_Click" />
+                <Button Content="关闭" Click="FindClose_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ───────── 编辑 / 预览 ───────── -->
+        <Grid x:Name="ContentGrid" Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1*" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="EditorPane" Grid.Column="0">
+                <TextBox x:Name="EditorBox"
+                         AcceptsReturn="True" TextWrapping="Wrap"
+                         BorderThickness="0" Background="Transparent"
+                         Padding="32,16,32,16"
+                         Watermark="撰写 Markdown 文档。"
+                         TextChanged="EditorBox_TextChanged"
+                         KeyDown="EditorBox_KeyDown"
+                         FontFamily="Consolas, Cascadia Mono, 微软雅黑" />
+            </Grid>
+
+            <Border x:Name="Splitter" Grid.Column="1" Background="Transparent"
+                    Cursor="SizeWestEast"
+                    PointerEntered="Splitter_PointerEntered"
+                    PointerExited="Splitter_PointerExited"
+                    PointerPressed="Splitter_PointerPressed"
+                    PointerMoved="Splitter_PointerMoved"
+                    PointerReleased="Splitter_PointerReleased">
+                <Border x:Name="SplitterLine" Width="3" CornerRadius="1.5"
+                        HorizontalAlignment="Center"
+                        Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            </Border>
+
+            <Grid x:Name="PreviewPane" Grid.Column="2">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,4,0,0">
+                    <StackPanel x:Name="Preview" Margin="32,14,32,28" Spacing="0" />
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <!-- ───────── 状态条 ───────── -->
+        <Grid Grid.Row="4" Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="FileStatusText" FontSize="11.5" Opacity="0.55"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       Text="未命名" />
+
+            <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="11.5" Opacity="0.5"
+                       VerticalAlignment="Center" Text="0 行 · 0 字" />
+        </Grid>
+    </Grid>
+</UserControl>

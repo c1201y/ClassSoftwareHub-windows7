@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -377,6 +377,18 @@ public sealed class AppSettings
     /// <summary>自动检查更新（启动时静默查一次，默认开）。</summary>
     public bool AutoCheckUpdate { get; set; } = true;
 
+    /// <summary>
+    /// 发现更新后在后台静默下载，不再弹询问窗（自上游 1.2.4 移植）。
+    /// 下载仍然走「任务进行」页，可随时取消；下完是否自动装由 <see cref="UpdateInstallMode"/> 决定。
+    /// </summary>
+    public bool AutoDownloadUpdate { get; set; } = true;
+
+    /// <summary>
+    /// 下载完成后的安装时机，取值见 <see cref="Updating.UpdateInstallModes"/>（自上游 1.2.4 移植）。
+    /// 默认下次启动时安装：装的时候不显示窗口，也不打断正在做的事。
+    /// </summary>
+    public string UpdateInstallMode { get; set; } = Updating.UpdateInstallModes.OnNextLaunch;
+
     /// <summary>软件下载页的卡片视图：tile（磁贴，3 列带简介）| grid（网格，5 列紧凑）。</summary>
     public string AppCardView { get; set; } = "tile";
     public bool WebTransparent { get; set; } = true;
@@ -717,6 +729,9 @@ public sealed class AppSettings
     /// </summary>
     public bool HubAiToolsEnabled { get; set; }
 
+    /// <summary>Hub AI 助手模板（自上游 dv1.2.4 移植）：<c>default</c> / <c>course</c> / <c>solver</c> / <c>coder</c>。</summary>
+    public string HubAiTemplate { get; set; } = "default";
+
     // ── 查阅单词（自上游 dv1.2.0-insider1.8 移植）────────────
 
     /// <summary>
@@ -727,6 +742,74 @@ public sealed class AppSettings
 
     /// <summary>查词历史（最近在前，最多十条）。由查阅页自己裁剪，存档里不夹长度。</summary>
     public System.Collections.Generic.List<string> DictionaryHistory { get; set; } = new();
+
+    // ── 快捷应用（自上游 dv1.2.3-insider1.1 移植）────────────
+
+    /// <summary>
+    /// 侧边栏「快捷应用」栏里的程序。
+    /// <para>
+    /// 每条可以是文件路径，也可以是 <c>shell:AppsFolder\&lt;AUMID&gt;</c>（商店应用）——
+    /// 两种都由 <see cref="PinnedAppLauncher"/> 启动，⛔ 别在这里做路径合法性校验：
+    /// 用户可能先加了一项、过几天才装上那个程序。
+    /// </para>
+    /// </summary>
+    public System.Collections.Generic.List<PinnedApp> PinnedApps { get; set; } = new();
+
+    /// <summary>快捷应用的全局快捷键表：<c>PinnedApp.Id</c> → 组合键字符串（如 <c>Ctrl+Alt+5</c>）。</summary>
+    public System.Collections.Generic.Dictionary<string, string> SidebarAppHotkeys { get; set; } = new();
+
+    /// <summary>
+    /// 资源管理器右键菜单开关（自上游 dv1.2.3-insider1.1 移植）。
+    /// <para>
+    /// 默认<b>关</b>：注册表项一旦写进去，用户在任何文件上右键都会看到多出来的一行，
+    /// 这属于「没问过我就在系统里加东西」—— 要用户自己在设置里打开。
+    /// </para>
+    /// </summary>
+    public bool ShellMenuEnabled { get; set; }
+
+    // ── 全局快捷键（自上游 dv1.2.3-insider1.2 移植）────────────
+
+    /// <summary>全局快捷键总开关。默认关：不经用户同意不占系统级组合键。</summary>
+    public bool HotkeysEnabled { get; set; }
+
+    public string HotkeyShow { get; set; } = "Ctrl+Alt+1";
+
+    public string HotkeyAnnounce { get; set; } = "Ctrl+Alt+2";
+
+    public string HotkeyTimer { get; set; } = "Ctrl+Alt+3";
+
+    public string HotkeyPptTouch { get; set; } = "Ctrl+Alt+0";
+
+    public string HotkeyFileSearch { get; set; } = "Ctrl+Alt+4";
+
+    // ── Markdown 写作（自上游 dv1.2.4 移植）────────────
+
+    /// <summary>Markdown 编辑区字体族（照上游 <c>MarkdownEditorFont</c> 口径）。默认跟全站内嵌字体。</summary>
+    public string MarkdownEditorFontFamily { get; set; } = "HarmonyOS Sans SC";
+
+    /// <summary>Markdown 编辑区字号（像素，与预览正文同一把尺）。照上游 8 档之一。</summary>
+    public double MarkdownEditorFontSize { get; set; } = 15;
+}
+
+/// <summary>
+/// 侧边栏「快捷应用」里的一条（自上游 dv1.2.3-insider1.1 移植）。
+/// <para>
+/// <c>Id</c> 是稳定标识：快捷键绑定、移除、按项查找全都按它认。
+/// 老存档里没有这个字段，<see cref="PinnedAppLauncher.EnsureIds"/> 会在首次读取时补一个。
+/// </para>
+/// </summary>
+public sealed class PinnedApp
+{
+    public string Id { get; set; } = "";
+
+    /// <summary>显示名。空则退回文件名（见 <see cref="PinnedAppLauncher.DisplayName"/>）。</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>程序路径，或 <c>shell:AppsFolder\&lt;AUMID&gt;</c> 形式的商店应用标识。</summary>
+    public string Path { get; set; } = "";
+
+    /// <summary>启动参数（可空）。</summary>
+    public string Arguments { get; set; } = "";
 }
 
 /// <summary>教室喊话发送端的已配对设备（一台电脑一个码）。</summary>
@@ -784,7 +867,12 @@ public sealed class SettingsStore
             // 只有「内容真的坏了」才退回默认值。坏文件先留一份 .bad ——
             // 用户可能想找回里面的设置，直接覆盖就再也拿不回来了。
             KeepCorruptCopy();
-            Current = new AppSettings();
+
+            // ⚠️ 自上游 dv1.2.3-insider1.2 移植：主文件坏了先别急着退回默认值 ——
+            //    SaveCore 每次写盘都用 File.Replace 留了一份 .bak，那份通常就是上一次
+            //    完好的设置。原来这里直接 new AppSettings()，等于把用户的全部设置清零。
+            //    先拿备份顶上去，备份也没有（或也坏了）才真的退回默认值。
+            if (!TryRestoreFromBackup()) Current = new AppSettings();
             _loadFailed = false;
         }
         catch (Exception ex)
@@ -953,6 +1041,108 @@ public sealed class SettingsStore
             changed = true;
         }
 
+        // ⚠️ rev5（自上游 dv1.2.3-insider1.1 移植）：补入「二维码分享」侧边栏模块。
+        //    ⛔ 迁移逻辑一次改不到位就补一个号，别指望重跑 —— 存档里已经记成 4 的用户
+        //    不会再进 rev4 那段，改 rev4 是白改（上游在同一件事上返工过一次，见 AGENTS.md §1.6）。
+        if (Current.SidebarModulesRevision < 5)
+        {
+            try
+            {
+                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+
+                if (!list.Contains("tool-qrcode"))
+                {
+                    // 摆在学科工具之后、动作按钮之前：它跟学科工具一样是「单开一扇小窗」的用法
+                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
+                    if (at < 0) list.Add("tool-qrcode");
+                    else list.Insert(at, "tool-qrcode");
+                    Current.SidebarModuleIds = list.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"补侧边栏二维码分享模块失败: {ex.Message}");
+            }
+
+            Current.SidebarModulesRevision = 5;
+            changed = true;
+        }
+
+        // ⚠️ rev6（自上游 dv1.2.3-insider1.1 移植）：补入「Markdown 工具」侧边栏模块。
+        //    与 rev5 同理，必须单开一个号 —— 已经记成 5 的存档不会再进 rev5 那段。
+        if (Current.SidebarModulesRevision < 6)
+        {
+            try
+            {
+                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+
+                if (!list.Contains("tool-markdown"))
+                {
+                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
+                    if (at < 0) list.Add("tool-markdown");
+                    else list.Insert(at, "tool-markdown");
+                    Current.SidebarModuleIds = list.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"补侧边栏 Markdown 模块失败: {ex.Message}");
+            }
+
+            Current.SidebarModulesRevision = 6;
+            changed = true;
+        }
+
+        // ⚠️ rev7（自上游 dv1.2.3-insider1.2 移植）：补入「自由视角」侧边栏模块。
+        //    同上，必须单开一个号。
+        if (Current.SidebarModulesRevision < 7)
+        {
+            try
+            {
+                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+
+                if (!list.Contains("free-view"))
+                {
+                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
+                    if (at < 0) list.Add("free-view");
+                    else list.Insert(at, "free-view");
+                    Current.SidebarModuleIds = list.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"补侧边栏自由视角模块失败: {ex.Message}");
+            }
+
+            Current.SidebarModulesRevision = 7;
+            changed = true;
+        }
+
+        // ⚠️ rev8（自上游 insider1.4 rev14 对齐）：补入「快捷应用」侧边栏模块。
+        //    老存档里已经添加过快捷应用、但清单里没有 pinned-apps（那个年代本地还没有
+        //    SidebarModuleKinds.Pinned，插入是悬空 id，见 SidebarAppsPage.AfterPinnedChanged 的旧注释）
+        //    —— 现在模块存在了，照上游 rev14 的写法插在最前面；没添加过应用的不补，
+        //    侧边栏位置很贵，空栏不占位。
+        if (Current.SidebarModulesRevision < 8)
+        {
+            try
+            {
+                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+                if (Current.PinnedApps is { Count: > 0 } && !list.Contains("pinned-apps"))
+                {
+                    list.Insert(0, "pinned-apps");
+                    Current.SidebarModuleIds = list.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"补侧边栏快捷应用模块失败: {ex.Message}");
+            }
+
+            Current.SidebarModulesRevision = 8;
+            changed = true;
+        }
+
         // 标记必须落盘，否则下次启动又会"补"一遍，用户删了也白删
         if (changed) Save();
     }
@@ -977,6 +1167,19 @@ public sealed class SettingsStore
         {
             SaveCore();
         }
+    }
+
+    /// <summary>
+    /// 整份换成新的设置并落盘（设置迁移导入用，自上游 dv1.2.3-insider1.1 移植）。
+    /// <para>
+    /// ⚠️ 只有 <see cref="ConfigMigration"/> 该调它：其余地方一律改 <see cref="Current"/> 再 Save，
+    /// 整份替换会把调用方没准备的那部分一起换掉。
+    /// </para>
+    /// </summary>
+    public void Replace(AppSettings settings)
+    {
+        Current = settings ?? throw new ArgumentNullException(nameof(settings));
+        Save();
     }
 
     private void SaveCore()
@@ -1090,6 +1293,44 @@ public sealed class SettingsStore
         catch
         {
             // 留不下副本也不能影响启动
+        }
+    }
+
+    /// <summary>
+    /// 主存档解析失败时，用 <c>settings.json.bak</c> 顶上（自上游 dv1.2.3-insider1.2 移植）。
+    ///
+    /// <para>
+    /// <see cref="SaveCore"/> 每次都是 <c>File.Replace(tmp, FilePath, FilePath + ".bak")</c> 落盘，
+    /// 所以 <c>.bak</c> 恒为**上一次写完的完好内容**。主文件因为断电 / 磁盘满 / 手工编辑
+    /// 变成半截 JSON 时，这份备份就是用户全部设置的最后一道保险。
+    /// </para>
+    ///
+    /// <para>
+    /// 恢复到内存后立刻重写一次主文件：否则下次启动还会再走一遍恢复流程，而用户这期间
+    /// 新改的设置要等下一次 Save 才落地。重写放在 <c>_loadFailed = false</c> 之后由调用方触发，
+    /// 这里只负责把内容读出来。
+    /// </para>
+    /// </summary>
+    /// <returns>备份可用并成功解析时返回 true。</returns>
+    private bool TryRestoreFromBackup()
+    {
+        var backup = FilePath + ".bak";
+        try
+        {
+            if (!File.Exists(backup)) return false;
+
+            var json = File.ReadAllText(backup);
+            var restored = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts);
+            if (restored is null) return false;
+
+            Current = restored;
+            Log("设置文件损坏，已从 settings.json.bak 恢复上一份完好设置");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log($"设置备份也读不出来，退回默认值: {ex.Message}");
+            return false;
         }
     }
 

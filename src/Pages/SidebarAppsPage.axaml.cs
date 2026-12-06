@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -316,7 +317,267 @@ public sealed partial class SidebarAppsPage : PageBase
             BuildFooterButtons();
             BuildQuickChoices();
             _quickChoicesReady = true;
+
+            // 快捷应用列表（自上游 insider1.1 移植）
+            RefreshPinnedApps();
         };
     }
 
+    // ══════════ 快捷应用（自上游 dv1.2.3-insider1.1「应用直接添加」移植）══════════
+
+    /// <summary>
+    /// 把已固定的快捷应用铺成列表：真实图标 + 名称 + 参数 + 编辑 / 移除。
+    /// ⚠️ 图标走 <see cref="AppIconService.Get"/>（shell 取图标，带缓存），
+    ///    ⛔ 别用 StorageFile.GetThumbnailAsync：开始菜单的 .lnk 基本取不到。
+    /// </summary>
+    private void RefreshPinnedApps()
+    {
+        if (PinnedAppsPanel is null) return;
+
+        try
+        {
+            PinnedAppsPanel.Children.Clear();
+            PinnedAppLauncher.EnsureIds();
+
+            var apps = App.Settings.Current.PinnedApps;
+            if (apps is null || apps.Count == 0)
+            {
+                PinnedAppsPanel.Children.Add(new TextBlock
+                {
+                    Text = "还没有快捷应用。用下面的按钮添加。",
+                    FontSize = 12,
+                    Opacity = 0.6,
+                    Margin = new Thickness(2, 4),
+                });
+                return;
+            }
+
+            foreach (var app in apps)
+            {
+                var card = new SettingsCard
+                {
+                    Header = PinnedAppLauncher.DisplayName(app),
+                    Description = string.IsNullOrWhiteSpace(app.Arguments) ? app.Path : app.Arguments,
+                    Margin = new Thickness(0, 0, 0, 4),
+                };
+
+                var icon = AppIconService.Get(app.Path);
+                if (icon is not null)
+                    card.HeaderIcon = new Image { Source = icon, Width = 20, Height = 20, Stretch = Stretch.Uniform };
+                else
+                    card.HeaderIcon = new FontIcon { Glyph = "\uE8A5" };
+
+                ToolTip.SetTip(card, app.Path);
+
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                var open = new Button { Content = "打开", Tag = app.Id };
+                open.Click += OpenPinned_Click;
+                var edit = new Button { Content = "编辑", Tag = app.Id };
+                edit.Click += EditPinned_Click;
+                var remove = new Button { Content = "移除", Tag = app.Id };
+                remove.Click += RemovePinned_Click;
+                actions.Children.Add(open);
+                actions.Children.Add(edit);
+                actions.Children.Add(remove);
+                card.Content = actions;
+
+                PinnedAppsPanel.Children.Add(card);
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("sidebar", "刷新快捷应用列表", ex);
+        }
+    }
+
+    private async void AddPinnedApp_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            PinnedStatusText.Text = "正在扫描本机应用…";
+
+            var scanned = await System.Threading.Tasks.Task.Run(InstalledAppScanner.Scan);
+            var existing = App.Settings.Current.PinnedApps.Select(a => a.Path).ToList();
+
+            var chosen = await AppPickerWindow.ShowAsync(TopLevel.GetTopLevel(this) as Window, scanned, existing);
+            if (chosen is null) { PinnedStatusText.Text = ""; return; }
+
+            var chosenPaths = chosen.Select(c => c.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var removed = 0;
+            foreach (var app in App.Settings.Current.PinnedApps.ToList())
+                if (!chosenPaths.Contains(app.Path) && PinnedAppLauncher.RemoveById(app.Id)) removed++;
+
+            var added = 0;
+            foreach (var item in chosen)
+                if (AddPinnedPath(item.Path, item.Name)) added++;
+
+            AfterPinnedChanged();
+            PinnedStatusText.Text = (added, removed) switch
+            {
+                (> 0, > 0) => $"已添加 {added} 个、移除 {removed} 个。",
+                (> 0, 0) => added == 1 ? "已添加 1 个应用。" : $"已添加 {added} 个应用。",
+                _ => removed > 0 ? $"已移除 {removed} 个。" : "没有变化。",
+            };
+        }
+        catch (Exception ex)
+        {
+            PinnedStatusText.Text = "添加失败：" + ex.Message;
+            Core.AppLog.Exception("sidebar", ex, "添加快捷应用");
+        }
+    }
+
+    private async void AddPinnedShortcut_Click(object? sender, RoutedEventArgs e)
+        => await PickAndAddPinnedAsync("选择快捷方式", new List<FilePickerFileType>
+        {
+            new FilePickerFileType("快捷方式") { Patterns = new[] { "*.lnk" } },
+        });
+
+    private async void AddPinnedFile_Click(object? sender, RoutedEventArgs e)
+        => await PickAndAddPinnedAsync("选择文件", null);
+
+    private async System.Threading.Tasks.Task PickAndAddPinnedAsync(string title, List<FilePickerFileType>? filters)
+    {
+        try
+        {
+            var top = TopLevel.GetTopLevel(this);
+            if (top is null) return;
+
+            // ⚠️ Win7 走 FilePickerCompat 兜底（Avalonia 选择器在「库」里选文件会静默失败）
+            var r = await FilePickerCompat.PickFilesAsync(top, title, allowMultiple: false, filters);
+            if (r.Error is not null) { PinnedStatusText.Text = "添加失败：" + r.Error; return; }
+            if (r.Files.Count == 0) return;
+
+            if (!AddPinnedPath(r.Files[0], null))
+            {
+                PinnedStatusText.Text = "这个程序已经在快捷应用里了。";
+                return;
+            }
+
+            AfterPinnedChanged();
+            PinnedStatusText.Text = "已添加：" + Path.GetFileName(r.Files[0]);
+        }
+        catch (Exception ex)
+        {
+            PinnedStatusText.Text = "添加失败：" + ex.Message;
+        }
+    }
+
+    private static bool AddPinnedPath(string path, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        var apps = App.Settings.Current.PinnedApps;
+        if (apps.Any(a => string.Equals(a.Path, path, StringComparison.OrdinalIgnoreCase))) return false;
+
+        apps.Add(new PinnedApp
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name!,
+            Path = path,
+        });
+        return true;
+    }
+
+    private void AfterPinnedChanged()
+    {
+        App.Settings.Save();
+
+        // pinned-apps 模块已存在（自上游 dv1.2.4-insider1.4 移植补齐了 SidebarModuleKinds.Pinned）：
+        // 首次添加应用时自动把 "pinned-apps" 插进侧边栏清单（照上游 Pages/SidebarAppsPage 的写法，
+        // 摆在最前面），此后再增删只重建侧边栏；清理悬空 id 的顾虑不再成立。
+        var ids = (App.Settings.Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+        if (ids.Count > 0 && !ids.Contains("pinned-apps"))
+        {
+            ids.Insert(0, "pinned-apps");
+            App.Settings.Current.SidebarModuleIds = ids.ToArray();
+            App.Settings.Save();
+        }
+
+        ToolSidebarWindow.ApplyModules();
+        RefreshPinnedApps();
+    }
+
+    /// <summary>卡片上的「打开」：直接启动这条快捷应用，失败原因显示在状态行。</summary>
+    private void OpenPinned_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string id) return;
+
+        var app = App.Settings.Current.PinnedApps.FirstOrDefault(a => a.Id == id);
+        if (app is null) return;
+
+        try
+        {
+            if (PinnedAppLauncher.Launch(app) is { } error)
+                PinnedStatusText.Text = error;
+            else
+                PinnedStatusText.Text = "已启动：" + PinnedAppLauncher.DisplayName(app);
+        }
+        catch (Exception ex)
+        {
+            PinnedStatusText.Text = "启动失败：" + ex.Message;
+            Core.AppLog.Catch("sidebar", "打开快捷应用", ex);
+        }
+    }
+
+    private async void EditPinned_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string id) return;
+
+        var app = App.Settings.Current.PinnedApps.FirstOrDefault(a => a.Id == id);
+        if (app is null) return;
+
+        var nameBox = new TextBox
+        {
+            Text = PinnedAppLauncher.DisplayName(app),
+            Watermark = "显示名称",
+            MaxLength = 60,
+        };
+        var argsBox = new TextBox
+        {
+            Text = app.Arguments ?? "",
+            Watermark = "启动参数（例如 /min）",
+            MaxLength = 400,
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(nameBox);
+        content.Children.Add(argsBox);
+
+        var dialog = new ContentDialog
+        {
+            Title = "编辑快捷应用",
+            Content = content,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        }
+        catch (Exception ex)
+        {
+            PinnedStatusText.Text = "打开编辑窗口失败：" + ex.Message;
+            return;
+        }
+
+        var name = nameBox.Text?.Trim() ?? "";
+        app.Name = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(app.Path) : name;
+        app.Arguments = argsBox.Text?.Trim() ?? "";
+        App.Settings.Save();
+        ToolSidebarWindow.ApplyModules();
+        RefreshPinnedApps();
+        PinnedStatusText.Text = "已保存：" + PinnedAppLauncher.DisplayName(app);
+    }
+
+    private void RemovePinned_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string id) return;
+        if (!PinnedAppLauncher.RemoveById(id)) return;
+
+        ToolSidebarWindow.ApplyModules();
+        RefreshPinnedApps();
+        PinnedStatusText.Text = "已移除。";
+    }
 }

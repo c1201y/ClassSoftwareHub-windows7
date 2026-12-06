@@ -17,6 +17,9 @@ public sealed record CacheInstanceInfo(
     int FileCount,
     bool IsCurrent);
 
+/// <summary>一次「清除缓存」的统计（自上游 dv1.2.4 移植）：删了几个、释放多少字节、几个被占用没删成。</summary>
+public sealed record CacheClearResult(int Removed, long FreedBytes, int Failed);
+
 /// <summary>
 /// 版本化素材缓存目录：
 /// <c>%LOCALAPPDATA%\ClassSoftwareHub\cache\dv{版本}-{yyyyMMddHHmm}\</c>，例如
@@ -207,6 +210,48 @@ public static class CacheHome
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// 一键清除（设置页「清除缓存」用，自上游 dv1.2.4 移植）：
+    /// 把 <c>cache\</c> 下**除当前实例之外**的全部版本目录删掉。
+    /// 当前实例永不删；实例目录没初始化成功时取消不动手（无法判断哪个目录在用，安全第一）。
+    /// 返回统计；被占用删不掉的计进 <see cref="CacheClearResult.Failed"/>，下次启动再收。
+    /// </summary>
+    public static CacheClearResult ClearAll()
+    {
+        var current = Ensure();
+        if (current.Length == 0)
+        {
+            AppLog.Info("cache", "清除缓存已取消：当前实例目录未初始化（无法判断哪个目录在用）");
+            return new CacheClearResult(0, 0, 0);
+        }
+
+        var removed = 0;
+        var failed = 0;
+        var freed = 0L;
+
+        foreach (var inst in Scan())     // Scan 已按时间倒序
+        {
+            if (inst.IsCurrent) continue;                     // 当前实例永不删
+            if (!IsInsideRoot(inst.FullPath)) continue;       // 安全边界：必须在 cache\ 之下
+
+            try
+            {
+                Directory.Delete(inst.FullPath, recursive: true);
+                removed++;
+                freed += inst.Bytes;
+            }
+            catch (Exception ex)
+            {
+                // 被占用（应用正开着、图片正被 BitmapImage 持有）属正常：计入统计，下次启动再试
+                failed++;
+                AppLog.Catch("cache", $"清除缓存时删除失败｜目录={inst.Name}", ex);
+            }
+        }
+
+        AppLog.Info("cache", $"清除缓存：删除 {removed} 个目录、释放 {freed} 字节、{failed} 个被占用");
+        return new CacheClearResult(removed, freed, failed);
     }
 
     /// <summary>删掉指定的一个实例目录（设置页「删除」用）。当前实例、非法名字、越界路径一律拒绝。</summary>

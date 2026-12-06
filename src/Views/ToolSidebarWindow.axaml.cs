@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -351,6 +351,43 @@ public sealed partial class ToolSidebarWindow : Window
 
     /// <summary>展开面板里的工具按钮（按「侧边布局」的模块清单动态生成，见 BuildToolButtons）。</summary>
     private readonly List<Button> _toolButtons = new();
+
+    // ── 快捷应用（自上游 dv1.2.4-insider1.4「Pinned 模块」移植）────────────
+
+    /// <summary>
+    /// 是否真的有一栏快捷应用要显示：pinned-apps 模块还在「侧边布局」清单里、
+    /// 且至少添加过一个应用（与上游 ToolSidebarWindow.HasPinnedApps 同口径）。
+    /// </summary>
+    private static bool HasPinnedApps
+    {
+        get
+        {
+            var settings = App.Settings.Current;
+            if ((settings.PinnedApps?.Count ?? 0) == 0) return false;
+
+            return (settings.SidebarModuleIds ?? Array.Empty<string>())
+                .Any(id => SidebarModules.Find(id)?.Kind == SidebarModuleKinds.Pinned);
+        }
+    }
+
+    /// <summary>
+    /// 按 <c>AppSettings.SidebarModuleIds</c> 取出 Pinned 模块（本地约定：一个就够）与对应的应用清单。
+    /// 应用在这时补 Id（<see cref="PinnedAppLauncher.EnsureIds"/>，幂等）—— 磁贴的 Tag 靠它认。
+    /// </summary>
+    private static (SidebarModule? Module, List<PinnedApp> Apps) TakePinned()
+    {
+        var settings = App.Settings.Current;
+        SidebarModule? module = null;
+        foreach (var id in settings.SidebarModuleIds ?? Array.Empty<string>())
+        {
+            if (SidebarModules.Find(id)?.Kind == SidebarModuleKinds.Pinned) { module = SidebarModules.Find(id); break; }
+        }
+
+        if (module is null) return (null, new List<PinnedApp>());
+
+        PinnedAppLauncher.EnsureIds();
+        return (module, settings.PinnedApps ?? new List<PinnedApp>());
+    }
 
     /// <summary>
     /// 「展开样式 = 图标网格」那一套的格子（模块 + 固定补的「主页 / 设置」两颗）。
@@ -2226,10 +2263,17 @@ public sealed partial class ToolSidebarWindow : Window
         ToolStack.Children.Clear();
         _toolButtons.Clear();
 
+        // 快捷应用（自上游 dv1.2.4-insider1.4 移植）：模块单独取出，渲染成应用磁贴而不是模块按钮
+        //（磁贴插在工具按钮前面 —— 上游也是把 pinned 拆出主按钮流）。
+        var (pinnedModule, pinnedApps) = TakePinned();
+        var pinnedUsed = pinnedModule is not null && pinnedApps.Count > 0
+            ? AddPinnedTiles(pinnedApps) : 0;
+
         foreach (var id in App.Settings.Current.SidebarModuleIds ?? Array.Empty<string>())
         {
             var m = SidebarModules.Find(id);
             if (m is null) continue;
+            if (m.Kind == SidebarModuleKinds.Pinned) continue;   // 已按应用磁贴渲染，跳过模块位本身
 
             var content = new StackPanel { Spacing = 3 };
             content.Children.Add(new FontIcon
@@ -2292,7 +2336,8 @@ public sealed partial class ToolSidebarWindow : Window
         }
 
         // 一个模块都没选：面板里给一句说明，别让用户以为坏了
-        if (_toolButtons.Count == 0)
+        // （快捷应用磁贴也算内容：只添加了应用、没勾任何模块时不再弹这句）
+        if (_toolButtons.Count == 0 && pinnedUsed == 0)
         {
             ToolStack.Children.Add(new TextBlock
             {
@@ -2305,6 +2350,164 @@ public sealed partial class ToolSidebarWindow : Window
                 Margin = new Thickness(2, 6, 2, 6)
             });
         }
+    }
+
+    // ── 快捷应用磁贴（自上游 dv1.2.4-insider1.4 移植）──────────────────────
+
+    /// <summary>
+    /// 把应用铺成磁贴，插在工具按钮前面；返回铺下的颗数（给「还没选模块」提示做判断）。
+    ///
+    /// <para>
+    /// 与上游的差别（取舍）：上游把快捷应用拆成独立栏（SoftwarePane，按
+    /// <c>SidebarPinnedPosition</c> 摆左列 / 上方 / 横条三段）；本地侧边栏是单列 / 横排的
+    /// 自绘按钮流（<c>ToolsScroll &gt; ToolStack</c>），没有那个三栏结构，
+    ///    新增该设置还牵扯设置页，超出本次移植范围 —— 故磁贴直接进本地已有的按钮流，
+    ///    外观与模块按钮同款（图标 + 短名，尺寸/间距随贴边自动跟，见 ApplyEdgeLayout 对
+    ///    <see cref="_toolButtons"/> 的统一处理）。
+    /// </para>
+    ///
+    /// <para>
+    /// 图标走 <see cref="AppIconService.Get"/>（shell 取图标，带缓存），⛔ 别用文件缩略图：
+    /// 开始菜单的 .lnk 用缩略图接口取不到，只剩通用字形（上游同一条踩坑结论）。
+    /// </para>
+    /// </summary>
+    private int AddPinnedTiles(List<PinnedApp> apps)
+    {
+        foreach (var app in apps)
+        {
+            var btn = BuildPinnedTile(app);
+            ToolStack.Children.Add(btn);
+            _toolButtons.Add(btn);
+        }
+
+        return apps.Count;
+    }
+
+    /// <summary>一颗应用磁贴：图标（取不到退回 E731 字形）+ 显示名。单击启动，右键「打开 / 移除」。</summary>
+    private Button BuildPinnedTile(PinnedApp app)
+    {
+        // 图标宿主：字形垫底、取到真图标就盖上（与上游 BuildSoftwareTile / AddPinnedButton 同思路）
+        var iconHost = new Grid
+        {
+            Width = CompactBody ? 20 * CompactScale + 4 : 24,
+            Height = CompactBody ? 20 * CompactScale + 4 : 24,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+        };
+        var glyph = new FontIcon
+        {
+            Glyph = "\uE731",
+            FontSize = CompactBody ? 20 * CompactScale : 20,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        var image = new Image
+        {
+            Width = CompactBody ? 16 * CompactScale : 16,
+            Height = CompactBody ? 16 * CompactScale : 16,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            IsVisible = false,
+        };
+        iconHost.Children.Add(glyph);
+        iconHost.Children.Add(image);
+        LoadPinnedIcon(image, glyph, app.Path);
+
+        var content = new StackPanel { Spacing = 3 };
+        content.Children.Add(iconHost);
+        content.Children.Add(new TextBlock
+        {
+            Text = PinnedAppLauncher.DisplayName(app),
+            FontSize = CompactBody ? 11 * CompactScale : 11,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        var btn = new Button
+        {
+            Tag = $"pinapp:{app.Id}",
+            MinWidth = 0,
+            MinHeight = 52,
+            Padding = new Thickness(0, 8, 0, 8),
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Content = content,
+        };
+        // 与模块按钮同一条结论：不给磁贴挂 ToolTip（Popup 会吃掉点击，见 BuildToolButtons 注释）。
+
+        btn.Click += PinnedApp_Click;
+
+        // 右键菜单：打开 / 移除（菜单项照上游；本仓库 MenuFlyout+MenuItem 的写法见 UninstallPage.ShowAppMenu）
+        var openItem = new MenuItem { Header = "打开", Tag = $"pinapp:{app.Id}" };
+        openItem.Click += PinnedApp_Click;
+        var removeItem = new MenuItem { Header = "移除", Tag = $"pinapp:{app.Id}" };
+        removeItem.Click += PinnedApp_Remove_Click;
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(openItem);
+        flyout.Items.Add(removeItem);
+        btn.ContextFlyout = flyout;
+
+        return btn;
+    }
+
+    /// <summary>
+    /// 快捷应用的图标。走 shell 取图标而不是文件缩略图 ——
+    /// 开始菜单里的 .lnk 用缩略图接口多半取不到，只剩一个通用字形（上游同款结论）。
+    /// </summary>
+    private static void LoadPinnedIcon(Image image, FontIcon fallback, string path)
+    {
+        try
+        {
+            var source = AppIconService.Get(path);
+            if (source is null) return;
+
+            image.Source = source;
+            image.IsVisible = true;
+            fallback.IsVisible = false;
+        }
+        catch
+        {
+            // 取不到就留着字形垫底，不提示
+        }
+    }
+
+    private void PinnedApp_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control element || element.Tag is not string tag) return;
+        if (!tag.StartsWith("pinapp:", StringComparison.Ordinal)) return;
+
+        var app = PinnedAppLauncher.FindById(tag["pinapp:".Length..]);
+        if (app is null) return;
+
+        if (PinnedAppLauncher.Launch(app) is { } error)
+        {
+            // 启动失败：本地没有上游的 ShowPinnedError 弹层分支，借用「要先问一句」那套
+            // 原生 Flyout 当提示通道（不弹确认、只给「知道了」）。
+            ShowPinnedError(element as Button, error);
+            return;
+        }
+
+        Collapse();                                        // 成功启动才收起边条，别挡住刚开的程序
+    }
+
+    private void PinnedApp_Remove_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control element || element.Tag is not string tag) return;
+        if (!tag.StartsWith("pinapp:", StringComparison.Ordinal)) return;
+        if (!PinnedAppLauncher.RemoveById(tag["pinapp:".Length..])) return;
+
+        // 清单变了：重建磁贴 + 重新量尺寸（与模块清单变更同一条路）
+        RebuildModules();
+    }
+
+    /// <summary>磁贴启动失败的提示：借确认 Flyout 的皮，只给「知道了」，不摆红键。</summary>
+    private void ShowPinnedError(Button? anchor, string message)
+    {
+        SuppressAutoCollapse = true;
+        ShowConfirmFlyout(anchor, "快捷应用", message, "知道了", () => { },
+            onClosed: () => { SuppressAutoCollapse = false; }, dangerStyle: false);
     }
 
     // ── 展开样式的第二套：图标网格 ──────────────────────────
@@ -2332,6 +2535,14 @@ public sealed partial class ToolSidebarWindow : Window
         {
             var m = SidebarModules.Find(id);
             if (m is null) continue;                       // 老设置里留下的已删模块：跳过，不崩
+            if (m.Kind == SidebarModuleKinds.Pinned)
+            {
+                // 快捷应用：模块位不进格子，换成应用磁贴（图标走 AppIconService，与竖排同口径）
+                var (_, apps) = TakePinned();
+                foreach (var app in apps)
+                    _gridCells.Add(CreatePinnedGridCell(app));
+                continue;
+            }
             _gridCells.Add(CreateGridCell(m.Id, m.Glyph, SidebarModule.LabelOf(m), m.Note ?? m.Name, m));
         }
 
@@ -2394,6 +2605,69 @@ public sealed partial class ToolSidebarWindow : Window
             btn.Click += GridCell_Click;
         }
 
+        return btn;
+    }
+
+    /// <summary>
+    /// 网格样式里的快捷应用格子：与 <see cref="CreateGridCell"/> 同款尺寸/字号，
+    /// 图标换应用真图标（AppIconService），点击转 <see cref="PinnedApp_Click"/>。
+    /// </summary>
+    private Control CreatePinnedGridCell(PinnedApp app)
+    {
+        var cell = GridCellDip;
+        var iconHost = new Grid
+        {
+            Width = Math.Round(cell * 22.0 / GridCellDefaultDip, 1) + 4,
+            Height = Math.Round(cell * 22.0 / GridCellDefaultDip, 1) + 4,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+        };
+        var glyph = new FontIcon
+        {
+            Glyph = "\uE731",
+            FontSize = GridIconFontSize(cell),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        var image = new Image
+        {
+            Width = Math.Round(cell * 16.0 / GridCellDefaultDip, 1),
+            Height = Math.Round(cell * 16.0 / GridCellDefaultDip, 1),
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            IsVisible = false,
+        };
+        iconHost.Children.Add(glyph);
+        iconHost.Children.Add(image);
+        LoadPinnedIcon(image, glyph, app.Path);
+
+        var content = new StackPanel { Spacing = 3 };
+        content.Children.Add(iconHost);
+        content.Children.Add(new TextBlock
+        {
+            Text = PinnedAppLauncher.DisplayName(app),
+            FontSize = GridLabelFontSize(cell),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = cell - 8,
+        });
+
+        var btn = new Button
+        {
+            Tag = $"pinapp:{app.Id}",
+            MinWidth = cell,
+            MinHeight = cell,
+            Padding = new Thickness(2, 6, 2, 6),
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Content = content,
+        };
+        // 网格格子统一走 GridCell_Click：那边有横滑手势的收尾判定，直接挂 PinnedApp_Click
+        // 会在滑动结束时误当点击触发（见 GridCell_Click 注释）。
+        btn.Click += GridCell_Click;
         return btn;
     }
 
@@ -2471,6 +2745,13 @@ public sealed partial class ToolSidebarWindow : Window
                 Collapse();
                 App.MainWindow?.ShowFromTray();
                 App.MainWindow?.Shell.NavigateTo("settings");
+                return;
+            }
+
+            // 快捷应用磁贴（Tag = pinapp:{应用Id}）：不进模块表，直接转磁贴那套点击逻辑
+            if (id.StartsWith("pinapp:", StringComparison.Ordinal))
+            {
+                PinnedApp_Click(sender, e);
                 return;
             }
 
@@ -2904,6 +3185,11 @@ public sealed partial class ToolSidebarWindow : Window
             var m = SidebarModules.Find(id);
             if (m is null) return;
 
+            // 快捷应用的模块位本身没有动作（渲染时已换成应用磁贴；快捷行里若被选中，
+            // 点它等同没点）—— 必须在落到下面的小浮窗分支之前拦住，否则会按 id 去开
+            // 一个不存在的「pinned-apps」浮窗。
+            if (m.Kind == SidebarModuleKinds.Pinned) return;
+
             // 讲台动作：按一下就干活（放大镜是"按住"型，走的是按下/松手那条路，不走这里）
             if (m.Kind == SidebarModuleKinds.Action)
             {
@@ -2992,6 +3278,12 @@ public sealed partial class ToolSidebarWindow : Window
                     HashCheckWindow.Show();                       // 哈希校验小浮窗（1.8）
                 else if (string.Equals(m.WindowTool, "image-color", StringComparison.Ordinal))
                     ImageColorWindow.Show();                      // 图片取色小浮窗（1.10）
+                else if (string.Equals(m.WindowTool, "qrcode", StringComparison.Ordinal))
+                    QrShareWindow.Show();                         // 二维码分享小浮窗（1.2.3-insider1.1）
+                else if (string.Equals(m.WindowTool, "markdown", StringComparison.Ordinal))
+                    MarkdownWindow.Show();                        // Markdown 写作窗（1.2.3-insider1.1）
+                else if (string.Equals(m.WindowTool, "free-view", StringComparison.Ordinal))
+                    FreeViewWindow.Show();                        // 自由视角（1.2.3-insider1.2）
                 else
                     SubjectToolsWindow.ShowTool(m.WindowTool);   // 单开一扇轻量窗，不碰主界面
             }
@@ -3884,6 +4176,15 @@ public sealed partial class ToolSidebarWindow : Window
                 b.MinWidth = flat ? 64 : 0;
                 b.MinHeight = flat ? 48 : 52;
                 b.Padding = flat ? new Thickness(4, 6, 4, 6) : new Thickness(0, 8, 0, 8);
+
+                // 快捷应用磁贴（Tag = pinapp:…）：横条时跟模块按钮一个体格，
+                // 竖排时按模块按钮的同款尺寸走（磁贴内容自带图标 + 短名，同一套观感）。
+                if (b.Tag is string t && t.StartsWith("pinapp:", StringComparison.Ordinal))
+                {
+                    b.MinWidth = flat ? 64 : 0;
+                    b.MinHeight = flat ? 48 : 52;
+                    b.Padding = flat ? new Thickness(4, 6, 4, 6) : new Thickness(0, 8, 0, 8);
+                }
             }
             foreach (var (_, b) in FooterItems())
             {

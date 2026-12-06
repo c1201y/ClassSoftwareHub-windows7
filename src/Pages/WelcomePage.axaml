@@ -294,7 +294,7 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Classes="card" Tag="announce" CornerRadius="8" Padding="14,18"
+                <Border Grid.Column="0" Classes="card" Tag="docs" CornerRadius="8" Padding="14,18"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Tapped="Card_Tapped">
@@ -304,10 +304,10 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <fa:FontIcon Glyph="&#xE720;" FontSize="20" VerticalAlignment="Center" />
+                        <fa:FontIcon Glyph="&#xE8A0;" FontSize="20" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
-                            <TextBlock Text="教室喊话" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="全屏提醒，同网段与远程都能收到" FontSize="12" Opacity="0.65" />
+                            <TextBlock Text="电教指南库" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="电脑优化与使用技巧" FontSize="12" Opacity="0.65" />
                         </StackPanel>
                         <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                     </Grid>
@@ -366,7 +366,7 @@
                   首页只提示"这里有一组还没成熟的功能"，具体内容进去看，
                   副标题保持中性口径，不剧透任何条目名。
                 -->
-                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="experimental" CornerRadius="8" Padding="14,18"
+                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="tools" CornerRadius="8" Padding="14,18"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Tapped="Card_Tapped">
@@ -376,10 +376,10 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <fa:FontIcon Glyph="&#xEA80;" FontSize="20" VerticalAlignment="Center" />
+                        <fa:FontIcon Glyph="&#xE71D;" FontSize="20" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
-                            <TextBlock Text="实验性功能" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="尚未成熟的新功能" FontSize="12" Opacity="0.65" />
+                            <TextBlock Text="实用工具" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="抽号、计时、取色、编码等" FontSize="12" Opacity="0.65" />
                         </StackPanel>
                         <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                     </Grid>

@@ -34,7 +34,7 @@
 
             <!-- 标题（原版 RowSpacing=14 → 各行自己留 14 的下边距） -->
             <StackPanel Spacing="5" Margin="0,0,0,14">
-                <TextBlock Text="文档库" FontSize="28" FontWeight="Bold" />
+                <TextBlock Text="电教指南库" FontSize="28" FontWeight="Bold" />
                 <TextBlock Text="电脑优化与使用技巧的图文教程" FontSize="13" Opacity="0.65"
                            TextWrapping="Wrap" />
             </StackPanel>
@@ -45,6 +45,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- WinUI 的 PlaceholderText → Avalonia 的 Watermark（同一语义） -->
@@ -52,12 +53,30 @@
                          TextChanged="SearchBox_TextChanged"
                          VerticalAlignment="Center" />
 
-                <Button x:Name="RefreshButton" Grid.Column="1" Click="Refresh_Click" Padding="8,6"
-                        Margin="8,0,0,0" ToolTip.Tip="重新检查文档库">
+                <!-- 来源切换（自上游 dv1.2.3-insider1.2 移植） -->
+                <DropDownButton Grid.Column="1" x:Name="SourceButton" MinWidth="150"
+                                VerticalAlignment="Center" Margin="8,0,0,0"
+                                ToolTip.Tip="切换文档来源">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <fa:FontIcon Glyph="&#xE8B7;" FontSize="13" />
+                        <TextBlock x:Name="SourceButtonText" Text="官方文档" FontSize="12.5" />
+                    </StackPanel>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="ClassSoftwareHub 官方文档" ToggleType="Radio"
+                                      GroupName="DocSource" IsChecked="True" Click="SourceOfficial_Click" />
+                            <MenuItem Header="CNEL 电教委员指南" ToggleType="Radio"
+                                      GroupName="DocSource" Click="SourceCnel_Click" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+
+                <Button x:Name="RefreshButton" Grid.Column="2" Click="Refresh_Click" Padding="8,6"
+                        Margin="8,0,0,0" ToolTip.Tip="重新检查电教指南库">
                     <fa:FontIcon Glyph="&#xE72C;" FontSize="13" />
                 </Button>
 
-                <Button Grid.Column="2" Click="Submit_Click" Margin="8,0,0,0">
+                <Button Grid.Column="3" Click="Submit_Click" Margin="8,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="7">
                         <fa:FontIcon Glyph="&#xE898;" FontSize="13" />
                         <TextBlock Text="投稿文章" />

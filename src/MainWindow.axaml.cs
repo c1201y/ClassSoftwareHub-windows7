@@ -68,6 +68,9 @@ public sealed partial class MainWindow : Window
 
     private Win32TrayIcon? _tray;
     private Win32TrayIcon? _trayTools;      // 第二个托盘图标：常用工具（左键直接开工具窗口）
+
+    /// <summary>全局快捷键（自上游 dv1.2.3-insider1.2 移植）。主窗口关闭时随窗口一起释放。</summary>
+    private Services.HotkeyService? _hotkeys;
     private bool _exitRequested;
     private bool _finishing;                 // FinishExit 防重入（ExitApp / OnWindowClosed 两条路都会走到）
 
@@ -143,6 +146,10 @@ public sealed partial class MainWindow : Window
         //    所以「侧边栏有、主界面没有」说明死在这行之后。日志停在哪一条，就是死在哪一步。
         Platform.PortLog.Step("MainWindow: 托盘 + 侧边栏就绪（侧边栏此时已可见）");
 
+        // 全局快捷键（自上游 dv1.2.3-insider1.2 移植）：主窗口句柄在这时候已经建好了，
+        // 挂上去之后由设置里的开关决定要注册哪几组。
+        InitHotkeys();
+
         // 下载跑完（成功 / 失败）→ 弹系统通知。谁在盯着弹窗的那条不弹，交给弹窗自己收尾。
         DownloadManager.Current.Finished += OnDownloadFinished;
 
@@ -176,6 +183,13 @@ public sealed partial class MainWindow : Window
         // 直接开工具浮窗（可以拿它建个桌面快捷方式：ClassSoftwareHub.exe --palette）
         _startPalette = Environment.GetCommandLineArgs()
             .Any(a => a.Equals("--palette", StringComparison.OrdinalIgnoreCase));
+        // 「下载完成后自动安装」装完重启回来的这一趟：同样只进托盘，不抢前台
+        // （App 在启动早期吃掉 relaunch-to-tray.flag，只认一次，见 App.RelaunchToTray）。
+        if (App.RelaunchToTray)
+        {
+            _startMinimized = true;
+            Core.AppLog.Info("update", "本次由自动更新重启，主窗口只进托盘（不抢前台）");
+        }
         Activated += OnFirstActivated;
 
         // 系统主题（跟随系统）/ 设置切换后，ActualThemeVariant 可能晚一拍才传播到位 ——
@@ -361,6 +375,16 @@ public sealed partial class MainWindow : Window
             // 记下"有新版本"：首页那颗「立即更新」靠它（自上游 1.2.0 移植）。
             // ⛔ 只存结果，不发起检查 —— 首页绝不能自己联网。
             Services.Updating.UpdateNotice.Set(release);
+
+            // 设置里选了「发现更新后台静默下载」：不弹询问窗、不切页面，直接下。
+            // 窗口在托盘里也照下 —— 这正是这个选项的用处（自上游 1.2.4 移植）。
+            // ⚠️ 弹窗三态询问照旧保留：自动下载只覆盖"怎么下"，装不装仍按「安装时机」走。
+            if (_settings.Current.AutoDownloadUpdate && release.Primary is not null)
+            {
+                Core.AppLog.Info("update", $"启动检查发现 {release.Tag}，按设置直接后台下载（不询问）");
+                Services.Updating.UpdateFlow.StartBackgroundDownload(service, release);
+                return;
+            }
 
             // 这种启动方式主窗口是藏着的（--minimized / --palette / 直接收进托盘）
             // → 弹对话框没人看，改发一条系统通知，点通知再把界面叫出来
@@ -1446,6 +1470,10 @@ public sealed partial class MainWindow : Window
         try { _trayTools?.Dispose(); } catch { }
         _trayTools = null;
 
+        // 全局快捷键必须显式注销：窗口关了但热键还挂着，那些组合键会被系统一直算作已占用
+        try { _hotkeys?.Dispose(); } catch { }
+        _hotkeys = null;
+
         NativeMethods.DestroyIcon(_hIconBig);
         NativeMethods.DestroyIcon(_hIconSmall);
         _hIconBig = IntPtr.Zero;
@@ -1712,6 +1740,111 @@ public sealed partial class MainWindow : Window
     // 托盘图标：主窗口藏起来、工具浮窗、退出都从这儿走
     // ============================================================
 
+    /// <summary>
+    /// 全局快捷键（自上游 dv1.2.3-insider1.2 移植）。
+    /// 主窗口句柄建好后挂一次，之后设置改了调 <see cref="ApplyHotkeys"/> 重新注册。
+    /// </summary>
+    private void InitHotkeys()
+    {
+        try
+        {
+            _hotkeys = new Services.HotkeyService(this, OnHotkey);
+            ApplyHotkeys();
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Exception("hotkey", ex, "初始化全局快捷键");
+        }
+    }
+
+    /// <summary>
+    /// 设置迁移导入之后把「立刻看得出差别」的那几项重新应用一次
+    /// （自上游 dv1.2.3-insider1.1 移植）。
+    ///
+    /// <para>
+    /// 只重放**不需要重启**的项：主题、材质、置顶、托盘开关、侧边栏模块、全局快捷键。
+    /// ⛔ 不要在这里重建主窗口 —— 迁移包里可能有窗口尺寸，重建会让整扇界面闪一下。
+    /// </para>
+    /// </summary>
+    public void ReloadSettingsAfterMigration()
+    {
+        try
+        {
+            // _settings 是 readonly 字段，但它指向的就是 App.Settings 这个单例 ——
+            // 迁移写的是同一实例的 Current，所以不需要（也不能）重新赋值。
+            ApplyTheme(_settings.Current.Theme);
+            ApplyBackdrop(_settings.Current.Backdrop);
+            Topmost = _settings.Current.AlwaysOnTop;
+
+            ApplyHotkeys();
+            Views.ToolSidebarWindow.ApplyModules();
+
+            Core.AppLog.Step("migration", "设置迁移后已重新应用主题 / 材质 / 置顶 / 快捷键 / 侧边栏");
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Exception("migration", ex, "迁移后重新应用设置");
+        }
+    }
+
+    /// <summary>按当前设置重新注册全部组合键（设置页改完调它）。</summary>
+    public void ApplyHotkeys()
+    {
+        try
+        {
+            _hotkeys?.Apply(_settings.Current);
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Exception("hotkey", ex, "重新注册全局快捷键");
+        }
+    }
+
+    /// <summary>没注册上的组合键说明（设置页用来逐项提示「被哪个程序占用了」）。</summary>
+    public IReadOnlyList<string> HotkeyConflicts => _hotkeys?.Conflicts ?? Array.Empty<string>();
+
+    /// <summary>录制新组合键之前先把全部组合键撤下，录完再 <see cref="ApplyHotkeys"/>。</summary>
+    public void SuspendHotkeys() => _hotkeys?.Suspend();
+
+    /// <summary>快捷键按下去之后要干什么。全部走「开窗口 / 切页面」，不弹模态框。</summary>
+    private void OnHotkey(Services.HotkeyAction action)
+    {
+        try
+        {
+            switch (action)
+            {
+                case Services.HotkeyAction.ShowMain:
+                    ShowFromTray();
+                    break;
+
+                case Services.HotkeyAction.Announce:
+                    ShowFromTray();
+                    Shell.NavigateTo("announce");
+                    break;
+
+                case Services.HotkeyAction.Timer:
+                    ShowFromTray();
+                    Shell.NavigateTo("tools");
+                    break;
+
+                case Services.HotkeyAction.PptTouch:
+                    ShowFromTray();
+                    Shell.NavigateTo("ppttouch");
+                    break;
+
+                case Services.HotkeyAction.FileSearch:
+                    Views.FileSearchWindow.ShowWindow();
+                    break;
+            }
+
+            Core.AppLog.Info("hotkey", $"快捷键触发｜动作={Services.HotkeyService.ActionName(action)}");
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Exception("hotkey", ex, $"处理快捷键动作｜动作={action}");
+        }
+    }
+
     private void InitTray()
     {
         try
@@ -1723,7 +1856,15 @@ public sealed partial class MainWindow : Window
             _tray.BalloonClicked += OnBalloonClicked;
             _tray.MenuItems.Add(new TrayMenuItem { Text = "打开主界面", Command = "show", IsDefault = true, Glyph = "\uE80F" });
             _tray.MenuItems.Add(new TrayMenuItem { Text = "常用工具", Command = "palette", Glyph = "\uE71D" });
+
+            // 自上游 dv1.2.3-insider1.3 移植：把侧边栏里最常用的几件直接搬到托盘 ——
+            // 讲台上不必先开主界面再点。
+            _tray.MenuItems.Add(new TrayMenuItem { Text = "Markdown 写作", Command = "tool-markdown", Glyph = "\uE70F" });
             _tray.MenuItems.Add(new TrayMenuItem { Text = "文件快搜", Command = "file-search", Glyph = "\uE721" });
+            _tray.MenuItems.Add(new TrayMenuItem { Text = "截屏贴图", Command = "screenshot", Glyph = "\uE722" });
+            _tray.MenuItems.Add(new TrayMenuItem { Text = "自由视角", Command = "free-view", Glyph = "\uE890" });
+            _tray.MenuItems.Add(new TrayMenuItem { Text = "放大镜", Command = "mag", Glyph = "\uE8A3" });
+            _tray.MenuItems.Add(new TrayMenuItem { Text = "二维码分享", Command = "tool-qrcode", Glyph = "\uE72D" });
             _tray.MenuItems.Add(new TrayMenuItem { Text = "打开悬浮窗", Command = "sidebar", Glyph = "\uE8A0" });
             _tray.MenuItems.Add(new TrayMenuItem { Separator = true });
             _tray.MenuItems.Add(new TrayMenuItem { Text = "检查更新", Command = "update", Glyph = "\uE72C" });
@@ -1792,6 +1933,28 @@ public sealed partial class MainWindow : Window
             case "file-search":
                 Views.FileSearchWindow.ShowWindow();
                 break;
+
+            // 自上游 dv1.2.3-insider1.3 移植：讲台上最常用的几件直接放托盘，不必先开主界面
+            case "tool-markdown":
+                Views.MarkdownWindow.Show();
+                break;
+            case "tool-qrcode":
+                Views.QrShareWindow.Show();
+                break;
+            case "free-view":
+                Views.FreeViewWindow.Show();
+                break;
+            case "screenshot":
+                Views.SnipOverlayWindow.Begin(240);
+                break;
+            case "mag":
+                // 动作型模块统一走 TeachingActions；失败时把原因摆到托盘气泡里
+                {
+                    var why = Services.TeachingActions.Run("mag");
+                    if (why is { Length: > 0 }) _tray?.ShowBalloon("放大镜", why);
+                }
+                break;
+
             case "sidebar":
                 Views.ToolSidebarWindow.ShowSidebar();
                 break;
@@ -2714,6 +2877,11 @@ public sealed partial class MainWindow : Window
         _tray = null;
         try { _trayTools?.Dispose(); } catch { }
         _trayTools = null;
+
+        // 同上：全局快捷键必须显式注销，否则退出后那几个组合键仍被算作占用
+        try { _hotkeys?.Dispose(); } catch { }
+        _hotkeys = null;
+
         FinishExit();
     }
 
@@ -2748,6 +2916,8 @@ public sealed partial class MainWindow : Window
         try { Views.HashCheckWindow.CloseForExit(); } catch { }      // 哈希校验浮窗（1.8）
         try { Views.ImageColorWindow.CloseForExit(); } catch { }     // 图片取色浮窗（1.10）
         try { Views.PptMenuWindow.CloseForExit(); } catch { }        // PPT 触控长按菜单（1.10）
+        try { Views.TypedownWindow.CloseForExit(); } catch { }       // Typedown 网页编辑器（自上游 insider1.4 移植）
+        try { Views.MarkdownStudioWindow.CloseForExit(); } catch { } // Markdown 工作台（自上游 insider1.4 移植）
 
         // 兜底扫一遍：其它自建窗口（贴纸 / 音量 / 截图 / 虚拟键盘…）一并收掉，
         // 谁家窗口忘了自己关，这里统一兜住。App.IsExiting 已经置位，拦关闭的窗口会放行。

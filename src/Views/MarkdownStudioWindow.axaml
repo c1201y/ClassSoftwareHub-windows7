@@ -1,0 +1,148 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.MarkdownStudioWindow">
+
+    <!--
+      Markdown 工作台（自上游 dv1.2.3-insider1.4 移植，2026-12-06）：
+      编辑面是纯文本 TextBox（没有字符格式 → 输入不被格式写入打断），
+      预览是 WebView2 里的一页 HTML（Markdig 解析，只换正文不重载）。
+      外壳、命令条、菜单、对话框全部原生（Avalonia 控件）。
+
+      ⛔ 视图只有「编辑 / 预览」两档，不保留分栏 —— 分栏等于要求预览随每次输入重排，
+         那正是输入卡顿与插入符节奏被打断的来源（上游 2026-12-05 定）。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="AppTitleBar" Height="32">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                <fa:FontIcon Glyph="&#xE70F;" FontSize="13" Opacity="0.85" />
+                <TextBlock x:Name="TitleText" Text="Markdown 文档" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Button x:Name="CaptionCloseButton" Classes="caption close"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,0,4,0" Click="CaptionClose_Click">
+                <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" />
+            </Button>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="12,4,12,4">
+            <Button Content="打开" Click="Open_Click" />
+            <Button Content="保存" Click="Save_Click" />
+            <Border Width="1" Margin="6,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            <Button Content="加粗" Click="Bold_Click" />
+            <Button Content="斜体" Click="Italic_Click" />
+            <Button Content="代码" Click="Code_Click" />
+            <Button Content="标题" Click="Heading_Click" />
+            <Button Content="列表" Click="Bullet_Click" />
+            <Button Content="引用" Click="Quote_Click" />
+            <Button Content="链接" Click="Link_Click" />
+            <Button Content="图片" Click="Image_Click" />
+            <Button Content="表格" Click="Table_Click" />
+            <Border Width="1" Margin="6,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            <Button Content="查找" Click="Find_Click" />
+            <Button Content="字体">
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                        <StackPanel Width="248" Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="编辑字体" VerticalAlignment="Center" />
+                                <ComboBox x:Name="FontBox" MinWidth="150" SelectionChanged="Font_Changed" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="字号" VerticalAlignment="Center" />
+                                <ComboBox x:Name="SizeBox" MinWidth="150" SelectionChanged="Size_Changed" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button Content="视图">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuItem x:Name="EditItem" Header="编辑" Tag="Edit" Click="ViewMode_Click" />
+                        <MenuItem x:Name="PreviewItem" Header="预览" Tag="Preview" Click="ViewMode_Click" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+            <Button Content="沉浸" Click="Stage_Click" />
+            <Button Content="更多">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuItem Header="另存为" Click="SaveAs_Click" />
+                        <MenuItem Header="复制纯文本" Click="CopyPlain_Click" />
+                        <Separator />
+                        <MenuItem Header="导出文本" Click="ExportText_Click" />
+                        <MenuItem Header="导出 HTML" Click="ExportHtml_Click" />
+                        <MenuItem Header="导出 PDF" Click="ExportPdf_Click" />
+                        <Separator />
+                        <MenuItem Header="用 Typedown 编辑" Click="OpenTypedown_Click" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </StackPanel>
+
+        <Grid x:Name="FindBar" Grid.Row="2" Margin="12,0,12,6" IsVisible="False">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="FindBox" Watermark="查找" KeyDown="FindBox_KeyDown" />
+            <TextBox x:Name="ReplaceBox" Grid.Column="1" Watermark="替换为" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+                <Button Content="下一个" Click="FindNext_Click" />
+                <Button Content="替换" Click="Replace_Click" />
+                <Button Content="全部替换" Click="ReplaceAll_Click" />
+                <Button Content="关闭" Click="FindClose_Click" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <!-- ⚠️ Avalonia 不支持给 ColumnDefinition 写 x:Name（AVLN2000），
+                     代码里按索引取：((Grid)Editor.Parent).ColumnDefinitions[0/1]。 -->
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ⛔ 留白用 Padding 不用 Margin（照上游）：Margin 区域不属于 TextBox，
+                 鼠标移到那里退回箭头、进文字又变 I 形，看起来就是「光标在跳」。 -->
+            <TextBox x:Name="Editor" Grid.Column="0"
+                     AcceptsReturn="True" TextWrapping="Wrap"
+                     BorderThickness="0" Background="Transparent"
+                     Padding="32,14,32,14" Margin="0"
+                     FontSize="15"
+                     Watermark="撰写 Markdown 文档。"
+                     TextChanged="Editor_TextChanged"
+                     KeyDown="Editor_KeyDown"
+                     ScrollViewer.VerticalScrollBarVisibility="Visible"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+
+            <!-- 预览占位：WebView2 子窗口按这里的物理坐标摆（见 Reposition）。 -->
+            <Border x:Name="PreviewHost" Grid.Column="1" IsVisible="False" />
+        </Grid>
+
+        <Grid Grid.Row="4" Margin="12,4,12,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="FileStatusText" FontSize="11.5" Opacity="0.55"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="未命名" />
+
+            <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="11.5" Opacity="0.5"
+                       VerticalAlignment="Center" Text="0 行 · 0 字" />
+        </Grid>
+    </Grid>
+</Window>

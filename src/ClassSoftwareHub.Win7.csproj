@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     ClassSoftwareHub · Windows 7 移植版（代号 csh-win7）
@@ -39,10 +39,10 @@
     <ApplicationResourceIncludeAssetsFromPackages>true</ApplicationResourceIncludeAssetsFromPackages>
 
     <!-- 版本号规则见 Core/ShellConfig.cs（ShellVersion 是唯一来源，这里只是写进 exe 的元数据） -->
-    <Version>1.2.1</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.1.0</FileVersion>
-    <InformationalVersion>1.2.0</InformationalVersion>
+    <Version>1.2.2</Version>
+    <AssemblyVersion>1.2.2.0</AssemblyVersion>
+    <FileVersion>1.2.2.0</FileVersion>
+    <InformationalVersion>1.2.2</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>ClassSoftwareHub</Product>
     <AssemblyTitle>ClassSoftwareHub</AssemblyTitle>
@@ -139,6 +139,18 @@
 
     <!-- GDI+ 截屏 / 位图处理（Win7 没有 Windows.Graphics.Capture，走 BitBlt + GDI+） -->
     <PackageReference Include="System.Drawing.Common" Version="6.0.0" />
+
+    <!--
+      二维码生成（自上游 dv1.2.3-insider1.1 移植，二维码分享 / 软件分享 / 右键菜单三处共用）。
+
+      为什么用 1.4.3 而不是更新版：这是上游钉住的版本，`QRCodeGenerator.ModuleMatrix`
+      在这版是 `List<BitArray>`（`matrix.Count` / `matrix[y][x]`）；1.5+ 换了 API 形状。
+      版本跟着上游走，移植对照才好做。
+
+      ⚠️ 只用来出像素，**不引任何 System.Drawing 渲染类** —— QRCoder 的 PngByteQRCode
+         与 QRCoder.QRCodeData 是纯托管实现，Win7 上无额外依赖。
+    -->
+    <PackageReference Include="QRCoder" Version="1.4.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -159,6 +171,12 @@
          Win7 的 GDI 合成粗体边缘会糊。 -->
     <AvaloniaResource Include="..\Assets\Fonts\HarmonyOS_Sans_SC_Bold.ttf"
                       Link="Assets\Fonts\HarmonyOS_Sans_SC_Bold.ttf" />
+    <!-- 字体许可原文随产物分发（自上游 insider1.4 移植，2026-12-06；B6 合规项） -->
+    <None Include="..\Assets\Fonts\HarmonyOS_LICENSE.txt"
+          Link="Assets\Fonts\HarmonyOS_LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Markdown 工作台预览解析（自上游 insider1.4 移植，2026-12-06）：
+         Markdig 解析表格 / 任务列表 / 脚注 / 自动链接，预览不再手写行扫描。 -->
+    <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -211,6 +229,14 @@
     <Content Include="content\**\*" Link="content\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
     <Content Include="ContentIcons\**\*" Link="ContentIcons\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- 网页版工具包（自上游 dv1.2.3-insider1.4 移植，2026-12-06）：
+         · function-plot\  —— 网页版数学实验室（JSXGraph + KaTeX），WebView2 109 可承载
+         · typedown\       —— Typedown 网页编辑器
+         ⛔ 排除上游自己也不发布的 _superseded-handmade（废弃手写版）。
+         ToolCarrier.BundledRoot 指向程序目录下 WebTools\，这条 Include 让它出厂即带。 -->
+    <Content Include="..\WebTools\**\*" Link="WebTools\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="..\WebTools\_superseded-handmade\**"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

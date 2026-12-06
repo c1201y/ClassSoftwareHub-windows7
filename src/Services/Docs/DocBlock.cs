@@ -35,6 +35,30 @@ public sealed record DocQuoteBlock(IReadOnlyList<IReadOnlyList<DocRun>> Lines) :
 
 public sealed record DocCodeBlock(string Text, string? Language) : DocBlock;
 
+/// <summary>表格单元格的横向对齐，对应 Markdown 分隔行里的 <c>:---</c> / <c>:---:</c> / <c>---:</c>。</summary>
+public enum DocAlign
+{
+    Left,
+    Center,
+    Right,
+}
+
+public sealed record DocTableCell(IReadOnlyList<DocRun> Runs);
+
+public sealed record DocTableRow(IReadOnlyList<DocTableCell> Cells);
+
+/// <summary>
+/// 表格。<see cref="Rows"/> 的第 0 行是表头（渲染时加粗并加底色）。
+/// <see cref="Alignments"/> 按列给出对齐方式，长度不足时按左对齐处理。
+///
+/// <para>
+/// 为什么单独建块而不是当成若干段落：表格的列宽要整表统一，行与行之间要能对齐边框，
+/// 交给段落去拼是拼不出来的（2026-11-08 之前正是按段落显示，正文里直接露出竖线）。
+/// </para>
+/// </summary>
+public sealed record DocTableBlock(
+    IReadOnlyList<DocTableRow> Rows, IReadOnlyList<DocAlign> Alignments) : DocBlock;
+
 /// <summary>
 /// 图片。<see cref="Data"/> 不为空时直接用内存字节（docx 内嵌图片）；
 /// 否则从 <see cref="Source"/> 读 —— 本地缓存路径或 http(s) 地址。

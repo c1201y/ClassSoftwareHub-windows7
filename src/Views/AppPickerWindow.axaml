@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.AppPickerWindow"
+        Title="添加快捷应用"
+        Width="720" Height="640"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      添加应用选择器（自上游 dv1.2.3-insider1.1 移植）。
+
+      上游是 ContentDialog；Avalonia 的 ContentDialog 在「列表 + 滚动 + 三颗按钮」这种
+      内容很高的场景里会把按钮区挤出去（上游自己也在 XAML 注释里记过这个坑），
+      所以这里改成独立窗口 —— 布局可控、不跟主界面抢焦点、大列表也不挤。
+
+      版式照上游：单列列表 = 32 像素图标 + 名称 + 行尾原生勾选框。
+      ⛔ 不要改回"一格一格的方块卡"：上游 2026-11-28 特意重做过，
+         那种观感和系统「安装的应用」完全不是一套。
+    -->
+    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,Auto">
+
+        <TextBlock Grid.Row="0" Text="添加应用" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+        <TextBox Grid.Row="1" x:Name="SearchBox" Watermark="搜索应用"
+                 Margin="0,0,0,10" TextChanged="SearchBox_TextChanged" />
+
+        <Border Grid.Row="2" CornerRadius="4" BorderThickness="1"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+            <ListBox x:Name="AppList" SelectionMode="Single"
+                     BorderThickness="0" Background="Transparent"
+                     DoubleTapped="AppList_DoubleTapped" />
+        </Border>
+
+        <TextBlock Grid.Row="3" x:Name="HintText" Margin="2,10,2,0"
+                   FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+        <!-- 按钮贴输入区右侧（不是单独摆一行居中） -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8"
+                    HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="浏览其他文件" Click="Browse_Click" />
+            <Button Content="取消" Click="Cancel_Click" />
+            <Button x:Name="ConfirmButton" Content="确定" Classes="accent" Click="Confirm_Click" />
+        </StackPanel>
+    </Grid>
+</Window>

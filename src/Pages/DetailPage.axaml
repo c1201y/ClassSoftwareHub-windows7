@@ -118,10 +118,8 @@
                           应用商店入口（对齐上游 1.3）：加微软商店图标 + 白底「获取」按钮，
                           让商店通道有可识别的标识。
                           原版 ColumnSpacing=14 → 第 2、3 列加 14 左 Margin。
-                          ⚠️ TODO(win7): 商店图标（Assets/StoreLogo.png）还没进本仓库的内嵌资源 ——
-                             仓库根 Assets 里目前没有这张图。代码里已按「有就显示、没有就收起」处理（见 LoadStoreLogo），
-                             Lead 把上游 C:\csh-up-130\Assets\StoreLogo.png 拷到仓库根 Assets\ 后即自动生效
-                             （csproj 的 AvaloniaResource Include="..\Assets\**\*.png" 已覆盖）。
+                          （StoreLogo.png 已在仓库 Assets 里，AvaloniaResource 已覆盖，
+                           有图显示、无图收起，见 LoadStoreLogo。）
                         -->
                         <Border x:Name="StoreCard" IsVisible="False" CornerRadius="8" Padding="18,16"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}">

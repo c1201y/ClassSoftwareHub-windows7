@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -142,6 +142,8 @@ public sealed partial class SettingsPage : PageBase
         MinimizeSwitch.IsChecked = s.MinimizeOnStart;
         RememberSwitch.IsChecked = s.RememberWindowBounds;
         TraySwitch.IsChecked = s.CloseToTray;
+        ShellMenuSwitch.IsChecked = s.ShellMenuEnabled;
+        LoadHotkeySettings();
         RefreshLicenseCard();
 
         // 2026-10-07（对齐上游 dv1.1.0）：原「常用工具窗口 / 侧边栏」与「截图自动保存」两组设置项，
@@ -167,6 +169,14 @@ public sealed partial class SettingsPage : PageBase
 
         ChannelCombo.SelectedIndex = UpdateChannels.Parse(s.UpdateChannel) == UpdateChannel.Insider ? 1 : 0;
         AutoCheckSwitch.IsChecked = s.AutoCheckUpdate;
+        // 自动下载 / 安装时机（自上游 1.2.4 移植）：下拉项索引与 UpdateInstallModes 三态一一对应
+        AutoDownloadSwitch.IsChecked = s.AutoDownloadUpdate;
+        InstallModeCombo.SelectedIndex = UpdateInstallModes.Parse(s.UpdateInstallMode) switch
+        {
+            UpdateInstallModes.AfterDownload => 1,
+            UpdateInstallModes.OnNextLaunch => 2,
+            _ => 0,
+        };
         // 安装包保留数量：下拉项 1~10 与索引一一对应；存档里的怪值夹回 1~10 再定位
         KeepCombo.SelectedIndex = Math.Clamp(s.InstallerKeepCount, 1, 10) - 1;
         // 缓存保留数量：同款下拉（1~10 与索引一一对应）
@@ -181,7 +191,27 @@ public sealed partial class SettingsPage : PageBase
             Core.Dictionary.DictSourceModes.OnlineOnly => 3,
             _ => 0
         };
+        // 助手模板（自上游 dv1.2.4 移植）：default→0 / course→1 / solver→2 / coder→3，未知值落回「通用助手」
+        AiTemplateCombo.SelectedIndex = s.HubAiTemplate switch
+        {
+            "course" => 1,
+            "solver" => 2,
+            "coder" => 3,
+            _ => 0,
+        };
         UpdateCurrent.Text = $"当前版本：{ShellConfig.DisplayTag}· 更新源：{UpdateService.CreateDefault().Source.DisplayName}";
+
+        // 显示器信息（自上游 dv1.2.3-insider1.3 移植）
+        try
+        {
+            Services.DisplayCapabilities.Refresh(TopLevel.GetTopLevel(this) as Window);
+            DisplayInfoText.Text = Services.DisplayCapabilities.Current.Summary;
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("display", "刷新显示器信息", ex, Core.LogLevel.Debug);
+            DisplayInfoText.Text = "暂时读不到显示器信息。";
+        }
 
         // 教室喊话已独立成页（内置工具 → 教室喊话），设置页只剩跳转按钮（AnnouncePageJump_Click）。
 
@@ -234,6 +264,10 @@ public sealed partial class SettingsPage : PageBase
     {
         App.MainWindow?.Shell.NavigateTo("log-viewer");
     }
+
+    /// <summary>设置迁移（自上游 dv1.2.3-insider1.1 移植）：开独立窗口，不占导航。</summary>
+    private void OpenMigration_Click(object? sender, RoutedEventArgs e)
+        => Views.MigrationWindow.Show();
 
     /// <summary>Hub AI 二级设置页（2026-10-18 上游新增；2026-10-22 移植）。和日志查看同一套走法：直跳，返回靠导航栏。</summary>
     private void OpenHubAiSettings_Click(object? sender, RoutedEventArgs e)
@@ -357,6 +391,17 @@ public sealed partial class SettingsPage : PageBase
         App.Settings.Save();
     }
 
+    // ── 助手模板（自上游 dv1.2.4 移植）──────
+
+    /// <summary>助手模板。页面只存值；真正按它重建 system 提示的是 <c>HubAi.AiChatService.EnsureSystemPrompt</c>。</summary>
+    private void AiTemplate_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (AiTemplateCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string template) return;
+        App.Settings.Current.HubAiTemplate = template;
+        App.Settings.Save();
+    }
+
     private void ThemeChoice_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
@@ -431,6 +476,142 @@ public sealed partial class SettingsPage : PageBase
     {
         if (_loading) return;
         App.MainWindow?.SetCloseToTray(TraySwitch.IsChecked == true);
+    }
+
+    /// <summary>
+    /// 资源管理器右键菜单开关（自上游 dv1.2.3-insider1.1 移植）。
+    /// 注册项全在 HKCU 下，不需要管理员；关掉即整项删除，不留残渣。
+    /// </summary>
+    private void ShellMenuSwitch_Toggled(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+
+        var enabled = ShellMenuSwitch.IsChecked == true;
+        App.Settings.Current.ShellMenuEnabled = enabled;
+        App.Settings.Save();
+
+        // 写注册表成功与否要反馈给用户：失败时把开关拨回去，别让人以为已经生效
+        if (Services.ShellMenu.Apply(enabled)) return;
+
+        _loading = true;
+        try { ShellMenuSwitch.IsChecked = !enabled; }
+        finally { _loading = false; }
+
+        App.Settings.Current.ShellMenuEnabled = !enabled;
+        App.Settings.Save();
+    }
+
+    // ── 全局快捷键（自上游 dv1.2.3-insider1.2 移植）────────────────────────
+
+    /// <summary>
+    /// 快捷键总开关。关着的时候组合键一律不注册 —— 系统级组合键属于用户的资源，
+    /// 不该在没得到同意时就占掉。
+    /// </summary>
+    private void HotkeysSwitch_Toggled(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+
+        App.Settings.Current.HotkeysEnabled = HotkeysSwitch.IsChecked == true;
+        App.Settings.Save();
+        ApplyHotkeySettings();
+    }
+
+    /// <summary>组合键文本框改动：校验 + 落盘 + 重新注册。</summary>
+    private void HotkeyBox_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+
+        var settings = App.Settings.Current;
+        settings.HotkeyShow = HotkeyShowBox.Text ?? "";
+        settings.HotkeyAnnounce = HotkeyAnnounceBox.Text ?? "";
+        settings.HotkeyTimer = HotkeyTimerBox.Text ?? "";
+        settings.HotkeyPptTouch = HotkeyPptTouchBox.Text ?? "";
+        settings.HotkeyFileSearch = HotkeyFileSearchBox.Text ?? "";
+
+        settings.HotkeysEnabled = HotkeysSwitch.IsChecked == true;
+        App.Settings.Save();
+        ApplyHotkeySettings();
+    }
+
+    /// <summary>一键回到出厂组合（Ctrl+Alt+0 … Ctrl+Alt+4）。</summary>
+    private void HotkeyReset_Click(object? sender, RoutedEventArgs e)
+    {
+        _loading = true;
+        try
+        {
+            HotkeyShowBox.Text = "Ctrl+Alt+1";
+            HotkeyAnnounceBox.Text = "Ctrl+Alt+2";
+            HotkeyTimerBox.Text = "Ctrl+Alt+3";
+            HotkeyPptTouchBox.Text = "Ctrl+Alt+0";
+            HotkeyFileSearchBox.Text = "Ctrl+Alt+4";
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        var settings = App.Settings.Current;
+        settings.HotkeyShow = "Ctrl+Alt+1";
+        settings.HotkeyAnnounce = "Ctrl+Alt+2";
+        settings.HotkeyTimer = "Ctrl+Alt+3";
+        settings.HotkeyPptTouch = "Ctrl+Alt+0";
+        settings.HotkeyFileSearch = "Ctrl+Alt+4";
+        App.Settings.Save();
+        ApplyHotkeySettings();
+    }
+
+    /// <summary>
+    /// 让主窗口按当前设置重新注册全部组合键，并把「哪一项没生效、为什么」写回界面 ——
+    /// 用户设了 Ctrl+Alt+4 却按不出反应时，这一行是唯一的线索。
+    /// </summary>
+    private void ApplyHotkeySettings()
+    {
+        try
+        {
+            App.MainWindow?.ApplyHotkeys();
+
+            if (HotkeysSwitch.IsChecked != true)
+            {
+                HotkeyStatusText.Text = "已关闭，所有组合键均未注册。";
+                return;
+            }
+
+            var conflicts = App.MainWindow?.HotkeyConflicts ?? Array.Empty<string>();
+            if (conflicts.Count == 0)
+            {
+                HotkeyStatusText.Text = "全部组合键已生效。";
+                return;
+            }
+
+            HotkeyStatusText.Text = "以下组合键没有生效：" + string.Join("；", conflicts);
+        }
+        catch (Exception ex)
+        {
+            HotkeyStatusText.Text = "注册组合键失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>把存档里的组合键与开关刷到界面控件上（进设置页时调一次）。</summary>
+    private void LoadHotkeySettings()
+    {
+        var s = App.Settings.Current;
+
+        _loading = true;
+        try
+        {
+            HotkeysSwitch.IsChecked = s.HotkeysEnabled;
+            HotkeyShowBox.Text = s.HotkeyShow;
+            HotkeyAnnounceBox.Text = s.HotkeyAnnounce;
+            HotkeyTimerBox.Text = s.HotkeyTimer;
+            HotkeyPptTouchBox.Text = s.HotkeyPptTouch;
+            HotkeyFileSearchBox.Text = s.HotkeyFileSearch;
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        ApplyHotkeySettings();
     }
 
     // ── 常用工具 / 侧边栏 / 截图：2026-10-07 整组搬去「侧边布局」页 ──────────
@@ -510,6 +691,24 @@ public sealed partial class SettingsPage : PageBase
     {
         if (_loading) return;
         App.Settings.Current.AutoCheckUpdate = AutoCheckSwitch.IsChecked == true;
+        App.Settings.Save();
+    }
+
+    /// <summary>「自动下载更新」开关（自上游 1.2.4 移植）：发现更新后是否跳过询问、直接后台下载。</summary>
+    private void AutoDownloadSwitch_Toggled(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        App.Settings.Current.AutoDownloadUpdate = AutoDownloadSwitch.IsChecked == true;
+        App.Settings.Save();
+    }
+
+    /// <summary>「安装时机」下拉（自上游 1.2.4 移植）：下载完成后的安装包按它决定怎么装。</summary>
+    private void InstallModeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (InstallModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string tag) return;
+
+        App.Settings.Current.UpdateInstallMode = UpdateInstallModes.Parse(tag);
         App.Settings.Save();
     }
 
@@ -1247,6 +1446,62 @@ public sealed partial class SettingsPage : PageBase
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Services.CacheHome.Root}\"") { UseShellExecute = true });
         }
         catch { /* 打不开就算了，本来只是给个方便 */ }
+    }
+
+    // ── 清除缓存（自上游 dv1.2.4 移植）────────────────────────
+
+    /// <summary>一键清除：删掉全部旧版本缓存目录（当前正在用的保留），先确认再后台执行。</summary>
+    private async void ClearCache_Click(object? sender, RoutedEventArgs e)
+    {
+        var stale = Services.CacheHome.Scan().Where(x => !x.IsCurrent).ToList();
+
+        if (stale.Count == 0)
+        {
+            await ShowCacheMessageAsync("清除缓存",
+                "没有可以清除的旧版本缓存。\n\n当前正在使用的那个缓存目录会被保留。", "关闭");
+            return;
+        }
+
+        var bytes = stale.Sum(x => x.Bytes);
+        var confirm = new ContentDialog
+        {
+            Title = "清除缓存",
+            Content = $"将删除 {stale.Count} 个旧版本缓存目录，释放约 {FormatSize(bytes)}。\n\n"
+                    + "当前正在使用的缓存目录会保留（里面的素材正被界面读取）；"
+                    + "素材在下次用到时会自动重新解包，不影响设置与任何数据。",
+            PrimaryButtonText = "清除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        // ⚠️ 原版带 XamlRoot；FA 的 ContentDialog 收 TopLevel（与本页其它确认框同一写法）。
+        var top = TopLevel.GetTopLevel(this);
+        var result = top is null ? await confirm.ShowAsync() : await confirm.ShowAsync(top);
+        if (result != ContentDialogResult.Primary) return;
+
+        var cleared = await Task.Run(() => Services.CacheHome.ClearAll());
+        RefreshCacheList();
+
+        var message = cleared.Removed == 0
+            ? $"没有删除任何目录：{cleared.Failed} 个缓存目录正被占用，下次启动时会自动清理。"
+            : $"已删除 {cleared.Removed} 个缓存目录，释放 {FormatSize(cleared.FreedBytes)}。";
+        if (cleared.Removed > 0 && cleared.Failed > 0)
+            message += $"\n另有 {cleared.Failed} 个目录正被占用，下次启动时会自动清理。";
+
+        await ShowCacheMessageAsync("清除缓存", message, "关闭");
+    }
+
+    /// <summary>清除缓存的结果提示（上游 InfoBar/ContentDialog 的本地等价物：与页内其它弹窗同一套 ContentDialog）。</summary>
+    private async Task ShowCacheMessageAsync(string title, string message, string closeText)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            CloseButtonText = closeText,
+        };
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null) await dialog.ShowAsync();
+        else await dialog.ShowAsync(top);
     }
 
     private void RefreshCacheList()

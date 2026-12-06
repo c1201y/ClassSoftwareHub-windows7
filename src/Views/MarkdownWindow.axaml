@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.MarkdownWindow">
+
+    <!--
+      Markdown 写作窗（自上游 dv1.2.3-insider1.1 / insider1.2 移植）。
+
+      上游把侧边栏打开的这一扇作为**主入口**，主界面里的工具页是同一个页面，
+      所以这里只做窗口壳（标题栏 + 一个宿主），内容一律交给 Pages/Tools/MarkdownToolPage。
+      ⛔ 不要在这扇窗里另写写作逻辑。
+
+      · 标题栏用自绘 32px（与文件快搜 / 查阅笔记同一套），标题显示「文件名 — Markdown 写作」，
+        未保存时带 ● 标记（页面通过 DocumentStateChanged 通知）。
+      · × / Esc：有未保存改动时先问，再决定关闭。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="AppTitleBar" Height="32">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                <fa:FontIcon Glyph="&#xE70F;" FontSize="13" Opacity="0.85" />
+                <TextBlock x:Name="TitleText" Text="Markdown 写作" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Button x:Name="CaptionCloseButton" Classes="caption close"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,0,4,0" Click="CaptionClose_Click">
+                <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" />
+            </Button>
+        </Grid>
+
+        <ContentControl Grid.Row="1" x:Name="HostRoot" />
+    </Grid>
+</Window>

@@ -33,6 +33,38 @@ public sealed class DocArticle
     /// <summary>meta.json 的 blob sha：没变就不必重新下载元信息。</summary>
     public string MetaSha { get; set; } = "";
 
+    // ── 来源与归类（自上游 dv1.2.3-insider1.2 移植，多源文档库用）──────────
+
+    /// <summary>官方文档（本仓库「文档库/」）。</summary>
+    public const string SourceOfficial = "csh";
+
+    /// <summary>CNEL 电教委员指南（外部源，见 <c>Services/Docs/CnelDocs.cs</c>）。</summary>
+    public const string SourceCnel = "cnel";
+
+    /// <summary>来源。老存档没有这个字段，按官方文档算。</summary>
+    public string Source { get; set; } = SourceOfficial;
+
+    /// <summary>所属章节（CNEL 按章节归类展示；官方文档为空）。</summary>
+    public string Chapter { get; set; } = "";
+
+    /// <summary>上游的更新时间戳（原始字符串）：对得上就跳过正文重取。</summary>
+    public string UpdatedAt { get; set; } = "";
+
+    [JsonIgnore]
+    public bool IsCnel => string.Equals(Source, SourceCnel, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>CNEL 文章的 slug（本机 id 去掉 <c>cnel-</c> 前缀）；官方文档为空串。</summary>
+    [JsonIgnore]
+    public string Slug => IsCnel ? CnelDocs.SlugOf(Id) : "";
+
+    /// <summary>这篇文章在来源站上的地址（CNEL 回原文，官方文档回 GitHub 目录）。</summary>
+    [JsonIgnore]
+    public string SourceUrl => IsCnel ? CnelDocs.ArticleUrl(Slug) : DocLibrary.FolderUrl(Id);
+
+    /// <summary>界面上显示的来源名。</summary>
+    [JsonIgnore]
+    public string SourceLabel => IsCnel ? "CNEL 电教委员指南" : "ClassSoftwareHub 官方文档";
+
     /// <summary>供界面直接显示的格式名。</summary>
     [JsonIgnore]
     public string TypeLabel => Type switch

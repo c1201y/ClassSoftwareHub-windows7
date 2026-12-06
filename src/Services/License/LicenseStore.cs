@@ -16,6 +16,42 @@ internal sealed class LicenseRecord
 }
 
 /// <summary>
+/// 本机授权处于什么状态（自上游 dv1.2.4 移植，B4）。
+///
+/// <para>
+/// 为什么要单独一个：<see cref="LicenseStore.Token"/> 把「没激活」「设备码对不上」「已过期」
+/// 三种情况全塌缩成空串，界面因此分不出来 —— 过期之后仍显示「已激活的样子」、找不到续期入口
+/// （上游 2026-11-27 修的毛病）。
+/// </para>
+/// </summary>
+internal enum LicenseStateKind
+{
+    /// <summary>本机从没激活过（没有 license.json）。</summary>
+    None,
+
+    /// <summary>令牌是别的设备签发的（换机器 / 指纹变了 / 换了激活码）。</summary>
+    DeviceMismatch,
+
+    /// <summary>激活过，但令牌已经到期。</summary>
+    Expired,
+
+    /// <summary>有一份能用的令牌。</summary>
+    Active,
+}
+
+/// <summary>授权状态快照（给界面用）。</summary>
+/// <param name="Kind">状态类别。</param>
+/// <param name="ExpiresAt">到期时间（本地时间）；长期有效则为 null。</param>
+/// <param name="ActivatedAt">本机激活时间；旧存档没有记录则为 null。</param>
+internal sealed record LicenseState(LicenseStateKind Kind, DateTimeOffset? ExpiresAt, DateTimeOffset? ActivatedAt)
+{
+    /// <summary>距到期还有 7 天以内（界面据此提醒续期，照上游 dv1.2.4 的语义）。</summary>
+    public bool ExpiringSoon => Kind == LicenseStateKind.Active
+        && ExpiresAt is { } at
+        && (at - DateTimeOffset.Now).TotalDays <= 7;
+}
+
+/// <summary>
 /// 激活凭证的本地存储（<c>%LOCALAPPDATA%\ClassSoftwareHub\license.json</c>）。
 ///
 /// <para>
@@ -73,6 +109,47 @@ internal static class LicenseStore
     }
 
     internal static bool IsActivated => Token.Length > 0;
+
+    /// <summary>
+    /// 本机授权的<b>状态</b>（自上游 dv1.2.4 移植，B4）：不把「没装过」「设备码对不上」「已过期」
+    /// 塌缩成一个 bool，界面据此分四态显示文案并在临期时提醒续期。
+    ///
+    /// <para>
+    /// 复用 <see cref="Token"/> 那套换机 / 过期判定（含认旧指纹的 <see cref="DeviceFingerprint.Matches"/>），
+    /// 判定口径与令牌取舍**完全一致**：State 说 Active，Token 就一定拿得到令牌。
+    /// </para>
+    /// <para>
+    /// ⛔ 本地特色保留：下面 <see cref="ActivatedAtText"/> 显示**激活时间**而不是有效期的产品决策
+    /// 不动 —— <see cref="State"/> 是新增能力（含到期时间，供换机 / 过期 / 临期提示用），不是替换。
+    /// </para>
+    /// </summary>
+    internal static LicenseState State
+    {
+        get
+        {
+            var record = Current;
+
+            if (record.Token.Length == 0) return new LicenseState(LicenseStateKind.None, null, null);
+
+            if (record.Device.Length > 0 && !DeviceFingerprint.Matches(record.Device))
+                return new LicenseState(LicenseStateKind.DeviceMismatch, null, null);
+
+            // 与 Token 同口径：0 = 长期有效
+            DateTimeOffset? expires = record.ExpiresAt > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(record.ExpiresAt).ToLocalTime()
+                : null;
+
+            // ActivatedAtText 的解析逻辑复用：存的是 "yyyy-MM-dd HH:mm:ss"，转成本地时间点
+            DateTimeOffset? activated = DateTime.TryParse((record.ActivatedAt ?? "").Trim(), out var at)
+                ? at
+                : null;
+
+            if (record.ExpiresAt > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= record.ExpiresAt)
+                return new LicenseState(LicenseStateKind.Expired, expires, activated);
+
+            return new LicenseState(LicenseStateKind.Active, expires, activated);
+        }
+    }
 
     /// <summary>已激活时的到期时间（本地时间文本）；长期有效或未激活返回 null。</summary>
     internal static string? ExpiryText

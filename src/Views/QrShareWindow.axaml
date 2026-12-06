@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.QrShareWindow">
+
+    <!--
+      二维码分享的独立小窗（自上游 dv1.2.3-insider1.1 移植）。
+
+      来由：课堂上临时想把一个链接或文件发给学生，走主界面 → 工具 → 二维码太重，
+      还会把整扇主窗口拉出来盖住课件。这扇窗单开、小、生成完就能关。
+
+      · 标题栏用自绘 32px（与文件快搜 / 查阅单词同一套：整条可拖、系统贴边/双击/边缘缩放），
+        × / Esc = 收起（不销毁，下次秒开）。
+      · 内容是复用 Pages/Tools/QrCodeToolPage，⚠️ 不在这里另写一套生成逻辑。
+      · 一次性工具，不给最小化 / 最大化，尺寸固定。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="AppTitleBar" Height="32">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                <fa:FontIcon Glyph="&#xE72D;" FontSize="13" Opacity="0.85" />
+                <TextBlock Text="二维码分享" FontSize="12.5" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Button x:Name="CaptionCloseButton" Classes="caption close"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,0,4,0" Click="CaptionClose_Click">
+                <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" />
+            </Button>
+        </Grid>
+
+        <ContentControl Grid.Row="1" x:Name="HostRoot" />
+    </Grid>
+</Window>

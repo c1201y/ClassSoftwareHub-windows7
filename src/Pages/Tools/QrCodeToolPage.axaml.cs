@@ -42,6 +42,16 @@ public sealed partial class QrCodeToolPage : PageBase
         UpdateDetect();
     }
 
+    /// <summary>
+    /// 放进独立小窗时用紧凑版式：窗口标题栏已经写着「二维码分享」，页面里就不再重复一遍大标题，
+    /// 上下留白也收掉，让一屏能放下（独立窗 <c>Views/QrShareWindow</c> 用）。
+    /// </summary>
+    public void UseCompactLayout()
+    {
+        if (TitleBlock is not null) TitleBlock.IsVisible = false;
+        if (PageRoot is not null) PageRoot.Margin = new Avalonia.Thickness(20, 12, 20, 16);
+    }
+
     // ── 输入识别 ────────────────────────────────────────────────────────
 
     /// <summary>把输入归成「文件 / 链接 / 无法识别」三类，不区分模式。</summary>

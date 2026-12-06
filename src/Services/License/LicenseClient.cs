@@ -29,7 +29,11 @@ internal static class LicenseClient
     /// <summary>激活码本体长度（不含展示用的 <c>CSH-</c> 前缀与连字符）。</summary>
     internal const int CodeLength = 16;
 
-    private const int TimeoutMs = 8000;
+    /// <summary>
+    /// 兑换超时（自上游 dv1.2.4 对齐：20 秒）。机房网络慢，8 秒经常等不到响应，
+    /// 让用户平白看到「激活码未被接受」。
+    /// </summary>
+    private const int TimeoutMs = 20000;
 
     private static readonly HttpClient Http = new(Core.HttpTls.Handler())
     {
@@ -82,6 +86,15 @@ internal static class LicenseClient
                     long expires = 0;
                     if (root.TryGetProperty("expiresAt", out var exp) && exp.ValueKind == JsonValueKind.Number)
                         expires = exp.GetInt64();
+
+                    // 服务端没下发到期时间时按 30 天兜底（自上游 dv1.2.4 对齐，上游 ClientAuth.Capture
+                    // 同一语义：文档给官方包的口径就是 30 天）。否则令牌会被当成「长期有效」，
+                    // 到期后客户端不知道要重新激活。
+                    if (expires <= 0)
+                    {
+                        expires = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+                        AppLog.Info("license", "服务端未下发到期时间，按 30 天兜底");
+                    }
 
                     LicenseStore.Save(value, expires, code);
                     ShellConfig.RememberSubmitEndpoint(baseUrl);

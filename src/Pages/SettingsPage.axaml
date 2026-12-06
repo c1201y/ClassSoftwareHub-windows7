@@ -380,6 +380,81 @@
                                       IsCheckedChanged="TraySwitch_Toggled" />
                     </views:SettingsCard>
 
+                    <views:SettingsCard Header="资源管理器右键菜单"
+                                           Description="在文件上右键可直接取色、生成二维码或校验编码。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE8B7;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="ShellMenuSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                      IsCheckedChanged="ShellMenuSwitch_Toggled" />
+                    </views:SettingsCard>
+
+                </StackPanel>
+
+                <!-- ================= 全局快捷键（自上游 dv1.2.3-insider1.2 移植） ================= -->
+                <TextBlock Text="全局快捷键" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                <StackPanel Spacing="4">
+
+                    <views:SettingsCard Header="启用全局快捷键"
+                                           Description="在任何窗口下都能用组合键唤出本程序的功能。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE765;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="HotkeysSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                      IsCheckedChanged="HotkeysSwitch_Toggled" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="显示主界面">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE80F;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="HotkeyShowBox" MinWidth="160" Width="180"
+                                 Watermark="Ctrl+Alt+1" TextChanged="HotkeyBox_TextChanged" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="教室喊话">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE789;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="HotkeyAnnounceBox" MinWidth="160" Width="180"
+                                 Watermark="Ctrl+Alt+2" TextChanged="HotkeyBox_TextChanged" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="课堂计时器">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE81C;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="HotkeyTimerBox" MinWidth="160" Width="180"
+                                 Watermark="Ctrl+Alt+3" TextChanged="HotkeyBox_TextChanged" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="PowerPoint 触控优化">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE7C9;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="HotkeyPptTouchBox" MinWidth="160" Width="180"
+                                 Watermark="Ctrl+Alt+0" TextChanged="HotkeyBox_TextChanged" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="文件快搜">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE721;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="HotkeyFileSearchBox" MinWidth="160" Width="180"
+                                 Watermark="Ctrl+Alt+4" TextChanged="HotkeyBox_TextChanged" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="快捷键状态">
+                        <views:SettingsCard.Description>
+                            <TextBlock x:Name="HotkeyStatusText" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </views:SettingsCard.Description>
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE946;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <Button Content="恢复默认组合" Click="HotkeyReset_Click" />
+                    </views:SettingsCard>
+
                 </StackPanel>
 
                 <!-- ================= 常用工具 / 截图 ================= -->
@@ -399,6 +474,19 @@
                         <views:SettingsCard.HeaderIcon>
                             <fa:FontIcon Glyph="&#xE8F2;" />
                         </views:SettingsCard.HeaderIcon>
+                    </views:SettingsCard>
+
+                    <!-- 助手模板（自上游 dv1.2.4 移植）：切换 Hub AI 的回答预设，切换后已有会话也会换到新模板 -->
+                    <views:SettingsCard Header="助手模板" Description="切换课件、解题、代码三类助手预设。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE945;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="AiTemplateCombo" MinWidth="170" SelectionChanged="AiTemplate_Changed">
+                            <ComboBoxItem Content="通用助手" Tag="default" />
+                            <ComboBoxItem Content="课件助手" Tag="course" />
+                            <ComboBoxItem Content="解题助手" Tag="solver" />
+                            <ComboBoxItem Content="代码助手" Tag="coder" />
+                        </ComboBox>
                     </views:SettingsCard>
 
                 </StackPanel>
@@ -441,6 +529,15 @@
                         </views:SettingsCard.HeaderIcon>
                     </views:SettingsCard>
 
+                    <!-- 设置迁移（自上游 dv1.2.3-insider1.1 移植）：换机器 / 重装系统时带走设置 -->
+                    <views:SettingsCard Header="设置迁移"
+                                        Description="导出当前设置，或从迁移包导入；导入前会列出改动并自动备份。"
+                                        IsClickEnabled="True" Click="OpenMigration_Click">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE8B5;" />
+                        </views:SettingsCard.HeaderIcon>
+                    </views:SettingsCard>
+
                 </StackPanel>
 
                 <!-- ================= 存储 ================= -->
@@ -471,6 +568,14 @@
                             <ComboBoxItem Content="9 个" Tag="9" />
                             <ComboBoxItem Content="10 个" Tag="10" />
                         </ComboBox>
+                    </views:SettingsCard>
+
+                    <!-- 清除缓存（自上游 dv1.2.4 移植）：一键删掉旧版本缓存目录（当前实例保留） -->
+                    <views:SettingsCard Header="清除缓存" Description="删除旧版本缓存，保留当前版本。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE894;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <Button Content="立即清除" Click="ClearCache_Click" />
                     </views:SettingsCard>
 
                     <!-- 本地缓存：列表在展开时现读（平时折叠，不占加载时间）。 -->
@@ -677,6 +782,18 @@
                         </views:SettingsCard.Description>
                     </views:SettingsCard>
 
+                    <!-- 显示器（自上游 dv1.2.3-insider1.3 移植）：缩放 / 分辨率 / 色域 -->
+                    <views:SettingsCard Header="显示器" IsActionIconVisible="False">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE7F4;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <views:SettingsCard.Description>
+                            <TextBlock x:Name="DisplayInfoText" TextWrapping="Wrap"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </views:SettingsCard.Description>
+                    </views:SettingsCard>
+
                     <views:SettingsCard Header="更新通道"
                                            Description="稳定通道更稳；Insider 通道能更早拿到新功能。">
                         <views:SettingsCard.HeaderIcon>
@@ -695,6 +812,30 @@
                         </views:SettingsCard.HeaderIcon>
                         <ToggleSwitch x:Name="AutoCheckSwitch" OnContent="开" OffContent="关" MinWidth="0"
                                       IsCheckedChanged="AutoCheckSwitch_Toggled" />
+                    </views:SettingsCard>
+
+                    <!-- 自动下载 / 安装时机（自上游 1.2.4 移植）：
+                         下载仍然走「任务进行」页、可随时取消；装不装、什么时候装按「安装时机」走。 -->
+                    <views:SettingsCard Header="自动下载更新"
+                                           Description="发现新版本后在后台下载，不弹询问窗。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE896;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="AutoDownloadSwitch" OnContent="开" OffContent="关" MinWidth="0"
+                                      IsCheckedChanged="AutoDownloadSwitch_Toggled" />
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="安装时机"
+                                           Description="选自动安装时，安装过程不显示窗口。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE7B8;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="InstallModeCombo" MinWidth="200"
+                                  SelectionChanged="InstallModeCombo_SelectionChanged">
+                            <ComboBoxItem Content="手动安装" Tag="manual" />
+                            <ComboBoxItem Content="下载完成后自动安装" Tag="after-download" />
+                            <ComboBoxItem Content="下次启动时安装" Tag="on-next-launch" />
+                        </ComboBox>
                     </views:SettingsCard>
 
                     <views:SettingsCard Header="检查更新"

@@ -446,8 +446,7 @@ public sealed partial class DetailPage : PageBase
     /// ⚠️ WinUI 原版走 <c>Services.EmbeddedAssets.ExtractToCache</c> 解到缓存再用文件路径；
     ///    本移植版的 csproj 只把 <c>Assets\**\*.png</c> 收成 AvaloniaResource（不是 EmbeddedResource），
     ///    所以改成直接读 <c>avares://ClassSoftwareHub/Assets/StoreLogo.png</c>，效果一样、还少一次落盘。
-    /// ⚠️ TODO(win7): 仓库根 Assets 里目前**没有** StoreLogo.png（上游 1.3 才加）——
-    ///    资源缺失时返回 null、卡片自动收起图标，⛔ 别让整页崩掉。
+    ///    （StoreLogo.png 已在仓库 Assets 里；资源缺失时返回 null、卡片自动收起图标，⛔ 别让整页崩掉。）
     /// </summary>
     private static Avalonia.Media.Imaging.Bitmap? LoadStoreLogo()
     {

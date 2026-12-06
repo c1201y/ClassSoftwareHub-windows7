@@ -308,11 +308,11 @@ public static class MirrorSign
             // 新后端 csh-api，单入口即可用，保留在主入口之后。
             "https://api.classsoftwarehub.cn/api/mirror-sign",
 
-            // ⚠️ cshapi 这条可用；download.* 域名并不提供代签接口（返回 400），放到后面免得白走一次。
-            //    后两条在部分网络下是 TLS 重置，但属于**快速失败**（亚秒级），不拖时间，留着
-            //    —— 换网络/换地区它们才是主力。
-            "https://cshapi.132614.xyz/api/mirror-sign",
+            // 旧部署兜底。⛔ 已去掉 cshapi.132614.xyz：证书是 CDN 自签、默认校验必然握手失败，
+            //    挂着只会每轮白等一次超时。submit.* 仍在用（实测能签出可用链接）。
             "https://submit.132614.xyz/api/mirror-sign",
+
+            // download.* 域名并不提供代签接口（返回 400），放最后兜底，不让它抢占前面的名额。
             NodeBaseUrl + "/api/mirror-sign",
         };
 

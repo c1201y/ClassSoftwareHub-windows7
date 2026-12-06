@@ -80,6 +80,36 @@ public sealed partial class AboutPage : PageBase
     private void OpenSponsor_Click(object? sender, RoutedEventArgs e)
         => OpenUrl("https://ifdian.net/a/TinyNickCSHub");
 
+    /// <summary>
+    /// 星海入口（自上游 dv1.2.3-insider1.1 移植）。
+    /// 上游先弹一个说明再打开星空窗；这里用 ContentDialog 保持同一节奏，
+    /// ⛔ 不要在 PointerPressed 里直接开窗 —— 会和卡片的按下态动画抢焦点。
+    /// </summary>
+    private async void AmbientCard_PointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "星海",
+                Content = "进入应用信息与致谢的星空视图。窗口内可拖动、缩放，连点星球查看版本。",
+                PrimaryButtonText = "进入",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            Views.AboutAmbientWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("about", "星海入口弹层打开失败：" + ex.Message);
+        }
+    }
+
     // ══════════════════════════════════════════════════════════════════
     //  帮助与反馈
     // ══════════════════════════════════════════════════════════════════
@@ -119,23 +149,54 @@ public sealed partial class AboutPage : PageBase
         {
             // ⛔ 与设置页同一套规则：官方发布版与已激活版本都只展示状态，
             //    不摆一个点了只会重念状态的按钮（上游 dv1.2.0-insider1.11）。
+            // ⚠️ 授权状态按上游 dv1.2.4 的语义分四态显示（B4）：原来只看「有没有能用的令牌」，
+            //    于是**过期之后**仍显示「已激活的样子」，用户既看不到到期、也找不到续期入口。
+            //    本地特色保留：已激活仍显示**激活时间**而不是有效期（ActivatedAtText 的产品决策）。
             var official = BuildIdentity.IsOfficial;
-            var activated = Services.License.LicenseStore.IsActivated;
-            LicenseInputButton.IsVisible = !(official || activated);
+            var state = Services.License.LicenseStore.State;
+            LicenseInputButton.IsVisible = !(official || state.Kind == Services.License.LicenseStateKind.Active);
 
-            if (official)
+            if (official && state.Kind is Services.License.LicenseStateKind.None
+                                             or Services.License.LicenseStateKind.Active)
             {
-                LicenseText.Text = "已通过官方激活，永久可用";
-                return;
+                // 官方包本来就能直接用；已激活的官方包照常走 Active 分支展示细节
+                if (state.Kind == Services.License.LicenseStateKind.None)
+                {
+                    LicenseText.Text = "已通过官方激活，永久可用";
+                    return;
+                }
             }
 
-            if (activated)
+            switch (state.Kind)
             {
-                var at = Services.License.LicenseStore.ActivatedAtText;
-                LicenseText.Text = at is null
-                    ? $"已激活；设备码 {Services.License.LicenseStore.DeviceCode}"
-                    : $"已于 {at} 激活；设备码 {Services.License.LicenseStore.DeviceCode}";
-                return;
+                case Services.License.LicenseStateKind.Active:
+                {
+                    // 本地特色：显示激活时间（旧凭证没记录则只报已激活）
+                    var at = Services.License.LicenseStore.ActivatedAtText;
+                    LicenseText.Text = at is null
+                        ? $"已激活；设备码 {Services.License.LicenseStore.DeviceCode}"
+                        : $"已于 {at} 激活；设备码 {Services.License.LicenseStore.DeviceCode}";
+
+                    // 续期提醒（照上游语义）：距到期 7 天以内加一句
+                    if (state.ExpiringSoon && state.ExpiresAt is { } soon)
+                        LicenseText.Text += $"授权将在 {soon:yyyy-MM-dd} 到期，请及时续期。";
+
+                    return;
+                }
+
+                case Services.License.LicenseStateKind.Expired:
+                {
+                    LicenseText.Text = state.ExpiresAt is { } expired
+                        ? $"授权已于 {expired:yyyy-MM-dd} 到期，在线服务需要重新激活。"
+                        : "授权已到期，在线服务需要重新激活。";
+                    return;
+                }
+
+                case Services.License.LicenseStateKind.DeviceMismatch:
+                {
+                    LicenseText.Text = "本机保存的激活码由另一台设备签发，需要重新激活。";
+                    return;
+                }
             }
 
             LicenseText.Text = "未激活；在线服务需激活后使用";

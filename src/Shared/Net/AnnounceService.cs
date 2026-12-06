@@ -253,6 +253,12 @@ public static class AnnounceService
         return text.Length <= 90 ? text : text[..90] + "…";
     }
 
+    /// <summary>日志里只留域名（带签名的整条 URL 铺进日志没有意义）。</summary>
+    private static string HostOf(string baseUrl)
+    {
+        try { return new Uri(baseUrl).Host; } catch { return baseUrl; }
+    }
+
     private static async Task PollOnceAsync(CancellationToken token)
     {
         var name = Uri.EscapeDataString((Environment.MachineName ?? "").Trim());
@@ -502,15 +508,19 @@ public static class AnnounceService
     }
 
     // ── 服务端登记：谁保存了本机配对码 ────────────────────────────────────────
-    // 局域网内由 AnnounceLanService 直连对端解决（已经能用）；不在同一网段时走这里。
-    // ⚠️ 服务端目前**还没实现**这三个端点，协议见 docs/教室喊话-服务端接口.md。
-    //    404 / 网络不通一律按「服务端暂不支持」降级：不抛错、不打扰用户，
-    //    功能退回「只有局域网能管理登记」，等服务端上线后自动生效。
+    // 局域网内由 AnnounceLanService 直连对端解决；不在同一网段时走这里。
+    // 服务端（csh-api）已在 2026-11-29 补齐这三条路由，落盘在 ann:b:<pairCode> /
+    // ann:rv:<pairCode>，并要求调用方自己也在该配对码的设备表里（poll 过即算），
+    // 否则回 403 forbidden —— 这样拿到 6 位码也枚举不到别人教室登记了谁。
+    // 仍是「服务端不支持 / 不可达就静默降级」：不抛错、不打扰用户，功能退回局域网。
 
     /// <summary>服务端返回的一条登记。</summary>
     public sealed record ServerBinder(string Id, string Name, string Label, long Ts);
 
-    /// <summary>向服务端登记「本机保存了这台电脑」。false = 服务端未实现或不可达（属正常情况）。</summary>
+    /// <summary>
+    /// 向服务端登记「本机保存了这台电脑」。
+    /// false = 这个入口没有该路由 / 被拒 / 不可达（全部属可降级情况，不打扰用户）。
+    /// </summary>
     public static async Task<bool> BindAsync(string pairCode, string name, string label)
     {
         var payload = JsonSerializer.Serialize(new
@@ -535,7 +545,14 @@ public static class AnnounceService
                     return true;
                 }
 
-                AppLog.Warn("announce", $"服务端登记未成功｜HTTP={(int)resp.StatusCode}｜说明=服务端未实现该接口时属预期");
+                // 404 = 这条入口上没有该路由（旧部署），换下一条再试；其余状态码是明确答复，直接收工
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    AppLog.Step("announce", $"服务端登记跳过｜入口={HostOf(baseUrl)}｜原因=该入口无 /api/announce/bind｜处置=换下一个");
+                    continue;
+                }
+
+                AppLog.Warn("announce", $"服务端登记未成功｜入口={HostOf(baseUrl)}｜HTTP={(int)resp.StatusCode}");
                 return false;
             }
             catch (Exception ex)
@@ -560,6 +577,21 @@ public static class AnnounceService
             try
             {
                 using var resp = await Http.GetAsync(baseUrl.TrimEnd('/') + "/api/announce/binders?" + query);
+
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    // 旧部署没有这条路由 —— 换下一条
+                    AppLog.Step("announce", $"服务端名单跳过｜入口={HostOf(baseUrl)}｜原因=该入口无 /api/announce/binders｜处置=换下一个");
+                    continue;
+                }
+
+                // 403 = 本机还没在这个码下 poll 过，服务端不认所有者。属正常情况，不清理本地记录。
+                if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                {
+                    AppLog.Step("announce", $"服务端名单未授权｜入口={HostOf(baseUrl)}｜原因=本机尚未在该配对码下轮询过");
+                    return null;
+                }
+
                 if (!resp.IsSuccessStatusCode) return null;
 
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -616,6 +648,13 @@ public static class AnnounceService
                 {
                     ShellConfig.RememberSubmitEndpoint(baseUrl);
                     return true;
+                }
+
+                // 404 = 这条入口上没有该路由（旧部署）→ 换下一条再试
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    AppLog.Step("announce", $"服务端解除登记跳过｜入口={HostOf(baseUrl)}｜原因=该入口无 /api/announce/unbind｜处置=换下一个");
+                    continue;
                 }
 
                 return false;

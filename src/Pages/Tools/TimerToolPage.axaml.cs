@@ -12,7 +12,16 @@ using FluentAvalonia.UI.Controls;
 
 namespace ClassSoftwareHub.Desktop.Pages.Tools;
 
-/// <summary>课堂计时器：倒计时 / 秒表，到点响铃（大字号方便投影）。</summary>
+/// <summary>
+/// 课堂计时器：倒计时 / 秒表，到点响铃（大字号方便投影）。
+///
+/// <para>
+/// 倒计时的状态**不放在页面里**（自上游 dv1.2.3-insider1.2 移植）：页面切走就被销毁，
+/// 原来铃由页面的 Tick 触发、<c>Unloaded</c> 里又停表 ⇒ 切去放 PPT 就再也不响。
+/// 现在倒计时跑在 <see cref="Services.ClassroomTimer"/> 上，本页只负责显示与按钮。
+/// 秒表仍是本页的即时工具（切走归零，不需要跨页存活）。
+/// </para>
+/// </summary>
 public sealed partial class TimerToolPage : PageBase
 {
     private enum Mode { Countdown, Stopwatch }
@@ -27,7 +36,6 @@ public sealed partial class TimerToolPage : PageBase
     private long _totalMs = 5 * 60 * 1000;
     private long _remainMs = 5 * 60 * 1000;
     private long _baseMs;
-    private long _endAtMs;
     private bool _running;
     private bool _finished;
     private bool _syncingMode;      // SetMode 回写模式卡时挡一下 Checked 回调
@@ -52,14 +60,10 @@ public sealed partial class TimerToolPage : PageBase
         _blink.Interval = TimeSpan.FromMilliseconds(450);
         _blink.Tick += (_, _) => Display.Opacity = Display.Opacity < 0.9 ? 1 : 0.35;
 
-        // 离开页面就停表（定时器的委托会把页面钉在内存里），顺手把还在响的铃掐掉
-        Unloaded += (_, _) =>
-        {
-            _timer.Stop();
-            _blink.Stop();
-            Services.TimerAlarm.Stop();
-            Display.Opacity = 1;
-        };
+        // 倒计时由 ClassroomTimer 驱动（切页也继续跑、到点也照样响）；
+        // 页面只在 Loaded / Unloaded 之间订阅，⛔ 不能常驻订阅 —— 会把页面钉在内存里。
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
 
         ApplyTime();
         UpdateDisplay();
@@ -80,6 +84,69 @@ public sealed partial class TimerToolPage : PageBase
         // ⚠️ 原版 ToggleSwitch.IsOn → Avalonia 的 ToggleSwitch.IsChecked（bool?），语义一致。
         ClockBgSwitch.IsChecked = App.Settings.Current.TimerUseClockBackground;
         _syncingToggles = false;
+    }
+
+    /// <summary>
+    /// 进入页面：把倒计时接到全局状态上。
+    /// 如果用户上次切走时倒计时还在跑，这里要把它「接回来」显示，而不是从 5 分钟重新开始。
+    /// </summary>
+    private void OnPageLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        Services.ClassroomTimer.Tick += OnGlobalTick;
+        Services.ClassroomTimer.Reached += OnGlobalReached;
+
+        // 全局状态可能比本页新（切页期间一直在跑）：以它为准回灌本页字段
+        AdoptGlobalState();
+    }
+
+    private void OnPageUnloaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        Services.ClassroomTimer.Tick -= OnGlobalTick;
+        Services.ClassroomTimer.Reached -= OnGlobalReached;
+
+        // ⚠️ 只停本页自己的秒表与闪烁，**不停倒计时** —— 停了就不响了，正是这次要修的病。
+        //    倒计时的生命周期由 ClassroomTimer 自己管。
+        _blink.Stop();
+        Services.TimerAlarm.Stop();
+        Display.Opacity = 1;
+    }
+
+    /// <summary>切走再回来：把全局倒计时的状态搬回本页字段。</summary>
+    private void AdoptGlobalState()
+    {
+        if (_mode != Mode.Countdown) return;
+
+        _running = Services.ClassroomTimer.Running;
+        _finished = Services.ClassroomTimer.Finished;
+
+        if (Services.ClassroomTimer.TotalMs > 0) _totalMs = Services.ClassroomTimer.TotalMs;
+        _remainMs = Services.ClassroomTimer.RemainingMs();
+        if (_remainMs <= 0 && !_running) _remainMs = _finished ? 0 : _totalMs;
+
+        if (_finished) _blink.Start();
+        UpdateDisplay();
+        SyncInputs();
+    }
+
+    private void OnGlobalTick()
+    {
+        if (_mode != Mode.Countdown) return;
+
+        _remainMs = Services.ClassroomTimer.RemainingMs();
+        _running = Services.ClassroomTimer.Running;
+        UpdateDisplay();
+    }
+
+    private void OnGlobalReached()
+    {
+        if (_mode != Mode.Countdown) return;
+
+        _remainMs = 0;
+        _running = false;
+        _finished = true;
+        UpdateDisplay();
+        SyncInputs();
+        _blink.Start();     // 铃已经在 ClassroomTimer 里响过了，这里只管视觉
     }
 
     private bool _syncingTime;       // 程序里改分/秒数字框时挡一下事件
@@ -181,6 +248,7 @@ public sealed partial class TimerToolPage : PageBase
     {
         _timer.Stop();
         Services.TimerAlarm.Stop();     // 换模式就别让上一轮的铃追着响
+        Services.ClassroomTimer.Stop(); // 切到秒表 / 重设倒计时时把全局倒计时一并清掉
         _running = false;
         _finished = false;
         _mode = mode;
@@ -212,10 +280,15 @@ public sealed partial class TimerToolPage : PageBase
 
     private void StartPause_Click(object? sender, RoutedEventArgs e)
     {
+        if (_mode == Mode.Countdown)
+        {
+            StartPauseCountdown();
+            return;
+        }
+
         if (_running)
         {
-            if (_mode == Mode.Countdown) _remainMs = Math.Max(0, _endAtMs - _sw.ElapsedMilliseconds);
-            else _baseMs += _sw.ElapsedMilliseconds;
+            _baseMs += _sw.ElapsedMilliseconds;
             _sw.Reset();
             _timer.Stop();
             _running = false;
@@ -226,14 +299,9 @@ public sealed partial class TimerToolPage : PageBase
 
         if (_finished)
         {
-            _remainMs = _totalMs;
             _baseMs = 0;
             _finished = false;
         }
-        // 0 分 0 秒：没得跑，直接不理（按钮本来就是灰的，这里兜一手键盘回车）
-        if (_mode == Mode.Countdown && _totalMs <= 0) return;
-        if (_mode == Mode.Countdown && _remainMs <= 0) _remainMs = _totalMs;
-        if (_mode == Mode.Countdown) _endAtMs = _remainMs;
 
         _blink.Stop();
         Services.TimerAlarm.Stop();      // 重新开始 / 继续：把还在响的铃掐掉
@@ -244,11 +312,50 @@ public sealed partial class TimerToolPage : PageBase
         SyncInputs();
     }
 
+    /// <summary>
+    /// 倒计时的开始 / 暂停。状态全部交给 <see cref="Services.ClassroomTimer"/>，
+    /// 本页只跟着刷新显示 —— 这样切页之后它还在跑、到点还会响。
+    /// </summary>
+    private void StartPauseCountdown()
+    {
+        if (Services.ClassroomTimer.Running)
+        {
+            Services.ClassroomTimer.Pause();
+            _running = false;
+            _remainMs = Services.ClassroomTimer.RemainingMs();
+            UpdateDisplay();
+            SyncInputs();
+            return;
+        }
+
+        if (_finished)
+        {
+            _remainMs = _totalMs;
+            _finished = false;
+        }
+
+        // 0 分 0 秒：没得跑，直接不理（按钮本来就是灰的，这里兜一手键盘回车）
+        if (_totalMs <= 0) return;
+        if (_remainMs <= 0) _remainMs = _totalMs;
+
+        _blink.Stop();
+        Services.TimerAlarm.Stop();      // 重新开始 / 继续：把还在响的铃掐掉
+
+        Services.ClassroomTimer.Start(_totalMs, _remainMs);
+        _running = true;
+        UpdateDisplay();
+        SyncInputs();
+    }
+
     private void Reset_Click(object? sender, RoutedEventArgs e)
     {
         _timer.Stop();
         _blink.Stop();
         Services.TimerAlarm.Stop();
+
+        // 倒计时交给全局层复位，页面自己的开关一并清掉
+        Services.ClassroomTimer.Reset();
+
         _running = false;
         _finished = false;
         _remainMs = _totalMs;
@@ -295,6 +402,10 @@ public sealed partial class TimerToolPage : PageBase
         {
             _remainMs = _totalMs;
             _finished = false;
+
+            // 时长同时交给全局层，切页回来 / 全屏窗口读到的都是这个值
+            Services.ClassroomTimer.Configure(_totalMs);
+
             UpdateDisplay();
             SyncInputs();       // 0 分 0 秒 ⇒ 顺手把「开始」置灰／恢复
         }
@@ -305,16 +416,7 @@ public sealed partial class TimerToolPage : PageBase
 
     private void OnTick()
     {
-        if (_mode == Mode.Countdown)
-        {
-            _remainMs = _endAtMs - _sw.ElapsedMilliseconds;
-            if (_remainMs <= 0)
-            {
-                _remainMs = 0;
-                Finish();
-                return;
-            }
-        }
+        // 倒计时改由 ClassroomTimer 驱动（OnGlobalTick），这里的定时器只服务秒表
         UpdateDisplay();
     }
 

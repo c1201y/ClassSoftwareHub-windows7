@@ -148,6 +148,16 @@ public sealed partial class ImageColorToolPage : PageBase
 
     private void DropZone_Tapped(object? sender, TappedEventArgs e) => _ = PickAsync();
 
+    /// <summary>
+    /// 供独立窗口（<see cref="Views.ImageColorWindow"/>）与右键菜单调用：直接载入指定图片。
+    /// ⛔ 不要绕开 <see cref="_busy"/> 校验另写一条加载路径。
+    /// </summary>
+    public Task OpenFileAsync(string path)
+    {
+        if (_busy) return Task.CompletedTask;
+        return LoadAsync(path);
+    }
+
     private async Task PickAsync()
     {
         if (_busy) return;

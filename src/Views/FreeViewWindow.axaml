@@ -1,0 +1,96 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.FreeViewWindow"
+        SystemDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="Black">
+
+    <!--
+      自由视角（自上游 dv1.2.3-insider1.2 移植）。
+
+      整屏黑底，正中间一块"抓下来的屏幕"，可缩放、可拖动 ——
+      讲台桌挡住屏幕下半截时，前排学生用它临时放大局部内容。
+
+      形态照截屏框选层：先把整屏抓成一张图、再把窗口铺上去，
+      所以窗口刚打开的那一帧和之前看到的画面逐像素一致，接着内容缩小、
+      露出黑底，视觉上就是"屏幕自己缩了一下"，没有闪白。
+
+      开场 0.9 秒：内容 1 → 0.88 缩小、四边流光跑一圈、提示与关闭键淡入。
+      之后进入交互态：滚轮 / 双指缩放（以指针为中心）、拖动平移、双击复位、Esc 退出。
+    -->
+    <Grid x:Name="Root" Background="Black" Focusable="True" KeyDown="Root_KeyDown">
+
+        <!-- 视口：所有缩放平移都作用在 Stage 上，Stage 中心与视口中心重合 -->
+        <Grid x:Name="Viewport" Background="Black"
+              PointerPressed="Viewport_PointerPressed"
+              PointerMoved="Viewport_PointerMoved"
+              PointerReleased="Viewport_PointerReleased"
+              PointerWheelChanged="Viewport_PointerWheelChanged">
+
+            <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  RenderTransformOrigin="0.5,0.5">
+                <!-- 变换对象在代码里建（Scale + Translate 组合）：TransformGroup 的子项不能按名字取字段 -->
+                <Grid.RenderTransform>
+                    <TransformGroup />
+                </Grid.RenderTransform>
+
+                <!-- 抓下来的整屏图，尺寸在代码里按物理像素 / 缩放比换算 -->
+                <Image x:Name="Shot" Stretch="Fill" />
+            </Grid>
+        </Grid>
+
+        <!-- 流光边框：四条主线各带一条移动的高光，每边再垫一条宽柔光带；开场跑一圈后整体淡出 -->
+        <Grid x:Name="Glow" IsHitTestVisible="False" Opacity="0">
+            <Rectangle x:Name="GlowTopSoft" Height="28" VerticalAlignment="Top" Opacity="0.32" />
+            <Rectangle x:Name="GlowBottomSoft" Height="28" VerticalAlignment="Bottom" Opacity="0.32" />
+            <Rectangle x:Name="GlowLeftSoft" Width="28" HorizontalAlignment="Left" Opacity="0.32" />
+            <Rectangle x:Name="GlowRightSoft" Width="28" HorizontalAlignment="Right" Opacity="0.32" />
+
+            <Rectangle x:Name="GlowTop" Height="7" VerticalAlignment="Top" />
+            <Rectangle x:Name="GlowBottom" Height="7" VerticalAlignment="Bottom" />
+            <Rectangle x:Name="GlowLeft" Width="7" HorizontalAlignment="Left" />
+            <Rectangle x:Name="GlowRight" Width="7" HorizontalAlignment="Right" />
+        </Grid>
+
+        <!-- 关闭键：右上角，与系统窗口按钮同一位置 -->
+        <Button x:Name="CloseButton" Width="36" Height="36" Padding="0" MinWidth="0"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,16,0"
+                Background="Transparent" BorderThickness="0" Foreground="White" Opacity="0"
+                Click="Close_Click"
+                ToolTip.Tip="退出自由视角">
+            <fa:FontIcon Glyph="&#xE711;" FontSize="13" />
+        </Button>
+
+        <!-- 底部提示：开场淡入，几秒后自己收掉，不挡内容 -->
+        <Border x:Name="HintBar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="0,0,0,22" Background="#E6101010" CornerRadius="16" Padding="18,9"
+                IsHitTestVisible="False" Opacity="0">
+            <TextBlock Text="滚轮缩放　·　拖动移动　·　双击复位　·　Esc 退出"
+                       Foreground="White" FontSize="14" />
+        </Border>
+
+        <!--
+          触屏工具栏（自上游 dv1.2.3-insider1.3 移植）。
+
+          来由：教室里是触屏一体机，没有滚轮 —— 学生和老师只能靠双指缩放，
+          手感不稳。这里给四颗大按钮，手指直接点。
+          小屏 / 触摸设备才显示（见代码里的 ShowToolBarIfNeeded）。
+        -->
+        <Border x:Name="ToolBar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="0,0,0,18" Background="#D9101010" CornerRadius="14"
+                Padding="8,6" Opacity="0" IsVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button x:Name="ZoomInButton" Content="放大" MinWidth="72" Height="40"
+                        FontSize="13" Click="ZoomIn_Click" />
+                <Button x:Name="ZoomOutButton" Content="缩小" MinWidth="72" Height="40"
+                        FontSize="13" Click="ZoomOut_Click" />
+                <Button x:Name="ResetButton" Content="还原" MinWidth="72" Height="40"
+                        FontSize="13" Click="Reset_Click" />
+                <Button x:Name="ExitButton" Content="退出" MinWidth="72" Height="40"
+                        FontSize="13" Click="Close_Click" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

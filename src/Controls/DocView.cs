@@ -144,6 +144,10 @@ public sealed class DocView : UserControl
                     _host.Children.Add(BuildCode(code));
                     break;
 
+                case DocTableBlock table:
+                    AddTable(table);
+                    break;
+
                 case DocImageBlock image:
                     AddImage(image);
                     break;
@@ -281,6 +285,138 @@ public sealed class DocView : UserControl
                 TextWrapping = TextWrapping.Wrap,
             },
         };
+    }
+
+    // ── 表格 ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 表格：一张 Grid 打底，每个单元格是一圈右下描边的 Border，外层再套一圈整框。
+    ///
+    /// <para>
+    /// 列宽按各列内容长度分权重（全角算 2、半角算 1），夹在 1~3 之间：
+    /// 等分会让短列浪费宽度、长列挤成竖排；纯按内容分又会让一列吃掉整张表。
+    /// 正文区不允许横向滚动，所以列宽只有这一条路可选。
+    /// </para>
+    /// </summary>
+    private void AddTable(DocTableBlock table)
+    {
+        if (table.Rows.Count == 0) return;
+
+        var columns = 0;
+        foreach (var row in table.Rows) columns = Math.Max(columns, row.Cells.Count);
+        if (columns == 0) return;
+
+        var grid = new Grid();
+
+        var weights = ColumnWeights(table.Rows, columns);
+        for (var c = 0; c < columns; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(weights[c], GridUnitType.Star),
+            });
+
+        for (var r = 0; r < table.Rows.Count; r++)
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        for (var r = 0; r < table.Rows.Count; r++)
+        {
+            var isHeader = r == 0;
+            for (var c = 0; c < columns; c++)
+            {
+                var runs = c < table.Rows[r].Cells.Count
+                    ? table.Rows[r].Cells[c].Runs
+                    : Array.Empty<DocRun>();
+
+                var align = c < table.Alignments.Count ? table.Alignments[c] : DocAlign.Left;
+                var cell = BuildCell(runs, align, isHeader);
+
+                // 只画右、下两条，最后一行/列不画：相邻单元格共用一条线，
+                // 每格都画整框的话交界处会变成 2px 的双线。
+                cell.BorderThickness = new Thickness(
+                    0,
+                    0,
+                    c == columns - 1 ? 0 : 1,
+                    r == table.Rows.Count - 1 ? 0 : 1);
+
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
+
+        _host.Children.Add(new Border
+        {
+            BorderBrush = Res("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(0, 6, 0, 16),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = grid,
+        });
+    }
+
+    private static Border BuildCell(
+        IReadOnlyList<DocRun> runs, DocAlign align, bool header)
+    {
+        // Avalonia 没有 RichTextBlock 的块层：一个 SelectableTextBlock 就是一个单元格，
+        // 对齐用 TextAlignment，表头加粗直接落在 TextBlock 上（没有段内默认样式会盖掉）。
+        var text = new SelectableTextBlock
+        {
+            FontSize = 14,
+            LineHeight = 22,
+            TextWrapping = TextWrapping.Wrap,
+            Inlines = new InlineCollection(),
+            FontWeight = header ? FontWeight.SemiBold : FontWeight.Normal,
+            TextAlignment = align switch
+            {
+                DocAlign.Center => TextAlignment.Center,
+                DocAlign.Right => TextAlignment.Right,
+                _ => TextAlignment.Left,
+            },
+        };
+
+        AppendRuns(text.Inlines!, runs, 14);
+
+        return new Border
+        {
+            Padding = new Thickness(12, 9, 12, 10),
+            Background = header ? Res("SubtleFillColorSecondaryBrush") : null,
+            Child = text,
+        };
+    }
+
+    private static double[] ColumnWeights(
+        IReadOnlyList<DocTableRow> rows, int columns)
+    {
+        var longest = new double[columns];
+        for (var c = 0; c < columns; c++) longest[c] = 1;
+
+        foreach (var row in rows)
+        {
+            for (var c = 0; c < columns && c < row.Cells.Count; c++)
+            {
+                var width = 0;
+                foreach (var run in row.Cells[c].Runs) width += DisplayWidth(run.Text);
+                longest[c] = Math.Max(longest[c], width);
+            }
+        }
+
+        var weights = new double[columns];
+        for (var c = 0; c < columns; c++)
+        {
+            // 12 个半角字符约等于一份基准宽度；上下限防止极端内容把比例拉爆
+            weights[c] = Math.Clamp(longest[c] / 12.0, 1.0, 3.0);
+        }
+
+        return weights;
+    }
+
+    /// <summary>粗略估算显示宽度：全角按 2，半角按 1。</summary>
+    private static int DisplayWidth(string text)
+    {
+        var width = 0;
+        foreach (var ch in text) width += ch >= 0x2E80 ? 2 : 1;
+        return width;
     }
 
     // ── 图片 ─────────────────────────────────────────────────────

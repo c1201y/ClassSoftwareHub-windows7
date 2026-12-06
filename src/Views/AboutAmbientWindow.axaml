@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassSoftwareHub.Desktop.Views.AboutAmbientWindow"
+        Title="ClassSoftwareHub · 星海"
+        Width="980" Height="680"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        Background="#03050C">
+
+    <!--
+      星海窗口（自上游 dv1.2.3-insider1.1 移植）。
+
+      关于页的「应用信息卡」改成连续点击后出现的一层弹层：分层星点 + 流星 + 中心星球，
+      点星球五次显示版本信息。上游是 595 行 WinUI 代码，这里按 Avalonia 重写同一交互，
+      ⛔ 不引入任何 WinUI 特有 API。
+
+      交互：拖动平移场景、滚轮缩放、双击复位、Esc / 关闭键退出。
+    -->
+    <Grid x:Name="Root" Background="#03050C" Focusable="True" KeyDown="Root_KeyDown"
+          PointerPressed="Root_PointerPressed" PointerMoved="Root_PointerMoved"
+          PointerReleased="Root_PointerReleased" PointerWheelChanged="Root_Wheel">
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="18,0,18,0">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="✦" FontSize="13" Foreground="#8FB4FF" />
+                <TextBlock Text="ClassSoftwareHub · 星海" FontSize="12" Foreground="#B8C8EA" />
+            </StackPanel>
+            <Button Content="关闭" FontSize="12" Padding="12,4"
+                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Click="Close_Click" />
+        </Grid>
+
+        <Grid x:Name="SceneHost" Grid.Row="1" RenderTransformOrigin="0.5,0.5">
+            <!-- 变换对象在代码里建并挂上（TransformGroup 子项 x:Name 不生成字段） -->
+            <Grid.RenderTransform>
+                <TransformGroup />
+            </Grid.RenderTransform>
+
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#081A38" Offset="0" />
+                    <GradientStop Color="#040813" Offset="0.52" />
+                    <GradientStop Color="#010207" Offset="1" />
+                </LinearGradientBrush>
+            </Grid.Background>
+
+            <Canvas x:Name="StarCanvas" IsHitTestVisible="False" />
+            <Canvas x:Name="MeteorCanvas" IsHitTestVisible="False" />
+
+            <!-- 中心星球：连续点五次显示版本信息 -->
+            <Panel x:Name="PlanetHost" Width="280" Height="280"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Cursor="Hand" PointerPressed="Planet_PointerPressed">
+                <Ellipse Width="258" Height="258" Fill="#1E58C8" Opacity="0.12" />
+                <Ellipse Width="226" Height="226" Fill="#2E78FF" Opacity="0.16" />
+                <Ellipse Width="206" Height="206" Fill="#2E78FF" Opacity="0.94" />
+                <Ellipse Width="180" Height="180" Fill="#1E58C8" Opacity="0.8" />
+                <TextBlock Text="CSH" FontSize="34" FontWeight="Bold"
+                           Foreground="#DCE6FF" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+            </Panel>
+        </Grid>
+
+        <!-- 版本信息弹层 -->
+        <Border x:Name="InfoPanel" Grid.Row="1" IsVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                MaxWidth="560" CornerRadius="12" Padding="28"
+                Background="#EE0D1830" BorderThickness="1" BorderBrush="#40FFFFFF">
+            <StackPanel Spacing="10">
+                <TextBlock Text="ClassSoftwareHub · Windows 7 移植版" FontSize="20"
+                           FontWeight="SemiBold" Foreground="#DCE6FF" />
+                <TextBlock x:Name="VersionText" FontSize="14" Foreground="#A8BEE8" />
+                <TextBlock Text="电教委员常用软件下载站 · 桌面客户端" FontSize="12"
+                           Foreground="#8FB4FF" TextWrapping="Wrap" />
+                <TextBlock Text="此项目由人类构建。" FontSize="12"
+                           Foreground="#8FB4FF" />
+                <Button Content="关闭" HorizontalAlignment="Right" Click="InfoClose_Click" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="HintText" Grid.Row="1"
+                   Text="拖动移动　·　滚轮缩放　·　双击复位　·　连点星球查看版本　·　Esc 退出"
+                   FontSize="11" Foreground="#6B82B0"
+                   HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14" />
+    </Grid>
+</Window>

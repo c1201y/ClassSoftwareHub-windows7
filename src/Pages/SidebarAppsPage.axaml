@@ -43,6 +43,28 @@
                                         Click="QuickPick_Click" Padding="12,4" />
                             </StackPanel>
                         </views:SettingsCard>
+
+                    <!--
+                      快捷应用（自上游 dv1.2.3-insider1.1「应用直接添加」移植）。
+                      与上面的「快捷按钮」不是一回事：
+                        · 快捷按钮 = 侧栏底部那排固定动作用哪几个（来自 SidebarModule 清单）
+                        · 快捷应用 = 用户自己添加的本机程序，按真实图标显示在侧边栏里
+                      数据在 AppSettings.PinnedApps，启动走 Services/PinnedAppLauncher。
+                    -->
+                    <TextBlock Text="快捷应用" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                    <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,-4,0,8"
+                               Text="添加本机已安装的程序或文件到侧边栏，按真实图标显示，可编辑启动参数或移除。" />
+
+                    <StackPanel x:Name="PinnedAppsPanel" Spacing="4" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                        <Button Content="添加应用" Click="AddPinnedApp_Click" />
+                        <Button Content="添加快捷方式" Click="AddPinnedShortcut_Click" />
+                        <Button Content="添加文件" Click="AddPinnedFile_Click" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="PinnedStatusText" Margin="2,8,0,0" FontSize="12"
+                               Opacity="0.65" TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
     </ScrollViewer>

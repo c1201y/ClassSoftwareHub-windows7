@@ -754,7 +754,11 @@ public partial class FunctionPlotPage : Platform.PageBase
 
         // 只给**函数本身的性质**：标准形式、线性包裹、商式走闭式匹配；其余只在能严格确证时给。
         //    绝不按当前视口采样后当结论 —— 视口一变数字就变，那是采样窗口的坐标而非函数性质。
-        //    整条数值观察链路已删除。
+        //
+        // 2026-12-06 自上游 insider1.4 恢复「数值观察」一节（上游 AddNumericAnalysis）：
+        //    闭式结论之后追加三行数值读数 —— f′(0)、当前视口的定积分、当前视口内的零点。
+        //    与闭式结论分属两块语义：闭式讲「函数是什么」，数值讲「这个窗口里它长什么样」，
+        //    数值块明确标注依赖当前视口（_vp.XMin/XMax），不冒充函数性质。
         ClosedForm? closed = null;
         if (ExpressionParser.TryParseTree(curve.Box.Text ?? "", Mode, out var lambda, out _)
             && lambda is not null)
@@ -779,7 +783,34 @@ public partial class FunctionPlotPage : Platform.PageBase
         if (closed.Note is { Length: > 0 } note)
             AnalysisList.Children.Add(Footnote(note));
 
+        AddNumericAnalysis(curve);
+
         AnalysisEmpty.IsVisible = false;
+    }
+
+    /// <summary>
+    /// 数值观察一节（自上游 insider1.4 <c>AddNumericAnalysis</c> 移植，2026-12-06）。
+    /// 三行读数都依赖**当前视口**（<see cref="_vp"/> 的 XMin/XMax），是「这个窗口里长什么样」，
+    /// 不是函数性质 —— 所以只在闭式结论有内容时才追加，避免与闭式块混成一谈。
+    /// </summary>
+    private void AddNumericAnalysis(Curve curve)
+    {
+        if (curve.Fn is null) return;
+        var fn = curve.Fn!;
+        var a = _vp.XMin;
+        var b = _vp.XMax;
+
+        var derivative = MathSolver.Derivative(fn, 0);
+        AnalysisList.Children.Add(Field("f′(0)", MathSolver.Format(derivative)));
+
+        var integral = MathSolver.Integral(fn, a, b);
+        var integralText = double.IsNaN(integral) ? "不可积" : MathSolver.Format(integral);
+        AnalysisList.Children.Add(Field("定积分", $"∫[{MathSolver.Format(a)}, {MathSolver.Format(b)}] = {integralText}"));
+
+        var roots = MathSolver.Solve(fn, a, b);
+        AnalysisList.Children.Add(Field("零点", roots.Count == 0 ? "当前视口内无" : string.Join(", ", roots.Select(MathSolver.Format))));
+
+        AnalysisList.Children.Add(Footnote("数值观察依赖当前视口，缩放平移后数字会变。"));
     }
 
     /// <summary>一项＝「标签（固定宽）＋ 值（数学排版）」同行。同行比上下堆紧凑得多，能省出画布的高度。</summary>

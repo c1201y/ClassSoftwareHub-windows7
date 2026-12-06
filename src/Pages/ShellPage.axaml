@@ -111,7 +111,7 @@
              （1008 = WinUI 系统默认，与 Gallery 同款）：≥1008 展开、700~1008 图标条、<700 全隐 -->
         <fa:NavigationView x:Name="Nav" Grid.Row="1" Background="{x:Null}"
                            IsBackButtonVisible="False" IsSettingsVisible="False"
-                           PaneDisplayMode="Auto" OpenPaneLength="296"
+                           PaneDisplayMode="Auto" OpenPaneLength="272"
                            CompactModeThresholdWidth="700" ExpandedModeThresholdWidth="1008"
                            BackRequested="Nav_BackRequested"
                            ItemInvoked="Nav_ItemInvoked">
@@ -382,7 +382,7 @@
                         <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8F1;" />
                     </fa:NavigationViewItem.IconSource>
                 </fa:NavigationViewItem>
-                <fa:NavigationViewItem x:Name="DocsNav" Content="文档库" Tag="docs">
+                <fa:NavigationViewItem x:Name="DocsNav" Content="电教指南库" Tag="docs">
                     <fa:NavigationViewItem.IconSource>
                         <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8A5;" />
                     </fa:NavigationViewItem.IconSource>

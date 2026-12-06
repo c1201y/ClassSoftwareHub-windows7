@@ -30,6 +30,13 @@ public static class SidebarModuleKinds
     /// 每个工具在侧边栏里是**各自独立的一项**（不合并成一个「学科」入口）。
     /// </summary>
     public const string Window = "window";
+
+    /// <summary>
+    /// 快捷应用栏（自上游 dv1.2.4-insider1.4 移植）：显示「应用扩展」页里已添加的
+    /// 快捷应用 / 快捷方式或文件。侧边栏按这一位把应用铺成磁贴（一个应用一格），单击即启动。
+    /// 模块位本身**不画自己的按钮** —— 渲染时换成应用磁贴（见 <c>ToolSidebarWindow.AddPinnedTiles</c>）。
+    /// </summary>
+    public const string Pinned = "pinned";
 }
 
 /// <summary>
@@ -85,6 +92,7 @@ public sealed class SidebarModule
         SidebarModuleKinds.Action => "单击即执行，不切换窗口、不抢占焦点",
         SidebarModuleKinds.Panel => "在侧边栏旁显示面板，不切换窗口、不占用主界面",
         SidebarModuleKinds.Window => "在独立窗口中打开，不必拉出主界面",
+        SidebarModuleKinds.Pinned => "显示已添加的快捷应用、快捷方式或文件",
         _ => "显示浮窗，不占用主界面"
     };
 }
@@ -94,6 +102,11 @@ public static class SidebarModules
 {
     public static readonly IReadOnlyList<SidebarModule> All = new List<SidebarModule>
     {
+        // 快捷应用（自上游 dv1.2.4-insider1.4 移植）：模块位本身不出现在按钮流里，
+        //    渲染时被单独取出、换成应用磁贴（见 ToolSidebarWindow.BuildToolButtons）。
+        //    与上游「pinned-apps 悬空 id」时期的注释不同：Kind 已存在，把 id 插进
+        //    SidebarModuleIds 是安全的（见 SidebarAppsPage.AfterPinnedChanged）。
+        new() { Id = "pinned-apps", Name = "快捷应用", ShortName = "快捷", LongName = "快捷应用", Glyph = "\uE731", Kind = SidebarModuleKinds.Pinned, Note = "在「侧边布局」里添加应用、快捷方式或文件，按侧边栏模块按钮的统一尺寸显示" },
         new() { Id = "pick-number", Name = "随机抽号", ShortName = "抽号", LongName = "随机抽号", Glyph = "\uE716", Kind = SidebarModuleKinds.Palette },
         new() { Id = "timer", Name = "课堂计时", ShortName = "计时", LongName = "课堂计时", Glyph = "\uE81C", Kind = SidebarModuleKinds.Palette },
         new() { Id = "stopwatch", Name = "秒表计时", ShortName = "秒表", LongName = "秒表计时", Glyph = "\uE916", Kind = SidebarModuleKinds.Palette },
@@ -117,9 +130,10 @@ public static class SidebarModules
         new() { Id = "encoding", Name = "编码 / 哈希转换", ShortName = "编码", LongName = "编码校验", Glyph = "\uE943", Kind = SidebarModuleKinds.Window, WindowTool = "hash-check", Note = "弹出小浮窗做哈希校验：拖入文件即出 MD5 / SHA-1 / SHA-256 / SHA-512，粘贴官方校验值自动比对" },
         new() { Id = "mirror-download", Name = "系统镜像下载", ShortName = "镜像", Glyph = "\uE896", Kind = SidebarModuleKinds.Page, Page = typeof(Pages.Tools.MirrorToolPage) },
 
-        // 二维码分享（2026-12-05 自 Win10 版移植）：拉出主界面并跳到那一页 —— 选文件、看倒计时都要地方。
-        // 与上面「查阅单词」同样**不**走 revision 自动补入：侧边栏位置很贵，要用的人自己去「侧边布局」勾。
-        new() { Id = "qrcode", Name = "二维码分享", ShortName = "二维码", LongName = "二维码分享", Glyph = "\uE8B7", Kind = SidebarModuleKinds.Page, Page = typeof(Pages.Tools.QrCodeToolPage), Note = "把链接或本机文件变成二维码，手机扫码打开或下载" },
+        // 二维码分享：统一走下面的 tool-qrcode（独立小窗），
+        // ⛔ 2026-12-05 合并 PR 时发现这里曾有一条 Kind=Page 的同名项，
+        //    与本文件的 tool-qrcode 重复 —— 侧边栏会出现两个「二维码分享」。
+        //    独立小窗不拉主界面，更贴合课堂使用，故保留 Window 版、去掉 Page 版。
 
         // 文件快搜：独立浮窗，点一下就搜本机文件，不必拉主界面。
         // Kind 仍走 Window（独立窗口）；ToolSidebarWindow 按 WindowTool 分派到 FileSearchWindow。
@@ -135,6 +149,17 @@ public static class SidebarModules
         new() { Id = "subject-function", Name = "函数图像", ShortName = "函数", LongName = "函数图像", Glyph = "\uE9D2", Kind = SidebarModuleKinds.Window, WindowTool = "function-plot", Note = "在独立窗口中打开函数图像，不必打开主界面" },
         new() { Id = "subject-equation", Name = "方程求解", ShortName = "方程", LongName = "方程求解", Glyph = "\uE8EF", Kind = SidebarModuleKinds.Window, WindowTool = "equation", Note = "在独立窗口中打开方程求解，不必打开主界面" },
         new() { Id = "subject-chemistry", Name = "化学方程式配平", ShortName = "化学", LongName = "化学配平", Glyph = "\uE80A", Kind = SidebarModuleKinds.Window, WindowTool = "chemistry", Note = "在独立窗口中打开化学方程式配平，不必打开主界面" },
+
+        // ── Markdown 写作 / 二维码分享（自上游 dv1.2.3-insider1.1 移植）──
+        // 单开一扇小窗，不必拉出主界面：课堂上临时写一段讲义、或把某个链接发给学生。
+        // 与 Data/ToolDef.cs 的 markdown / qrcode 是同一件工具（同一个页面），只是入口不同。
+        new() { Id = "tool-markdown", Name = "Markdown 工具", ShortName = "Markdown", LongName = "Markdown 写作", Glyph = "\uE70F", Kind = SidebarModuleKinds.Window, WindowTool = "markdown", Note = "独立窗口打开 Markdown 写作，可导入文件，写完用沉浸模式全屏展示" },
+        new() { Id = "tool-qrcode", Name = "二维码分享", ShortName = "二维码", LongName = "二维码分享", Glyph = "\uE72D", Kind = SidebarModuleKinds.Window, WindowTool = "qrcode", Note = "独立窗口把链接或文件生成二维码，手机扫码即可打开或下载" },
+
+        // ── 自由视角（自上游 dv1.2.3-insider1.2 移植）──
+        // 把当前画面抓成全屏可缩放视图：讲台桌挡住大屏下半截时，前排学生用它看清内容。
+        // 无参数、无窗口壳，直接 Show() 抓屏建窗。
+        new() { Id = "free-view", Name = "自由视角", ShortName = "视角", LongName = "自由视角", Glyph = "\uE890", Kind = SidebarModuleKinds.Window, WindowTool = "free-view", Note = "把当前画面抓成全屏可缩放视图：滚轮或双指缩放、拖动移动，Esc 退出" },
 
         // ── 「关机」──
         // 按设置里的「关机方式」执行：默认＝手动关机（调 SlideToShutDown.exe，下滑滑块才真关，

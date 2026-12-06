@@ -1,6 +1,16 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using ClassSoftwareHub.Desktop.Core;
+using ClassSoftwareHub.Desktop.Platform;
+using ClassSoftwareHub.Desktop.Services;
 
 namespace ClassSoftwareHub.Desktop.Views.Submit.Steps;
 
@@ -13,6 +23,13 @@ namespace ClassSoftwareHub.Desktop.Views.Submit.Steps;
 /// Avalonia 这边改成**代码建控件 + 绑定到 <see cref="SubmitDraft"/>**（实现 INotifyPropertyChanged），
 /// 双向绑定语义与上游一致：在页面上改，草稿立刻跟着变，翻页再回来时值还在。
 /// </para>
+///
+/// <para>
+/// 应用预览图区块（自上游 dv1.2.4 移植）：「上传预览图」走 <see cref="OssUpload"/> 的
+/// Preview purpose，先用 <see cref="PreviewImageProbe"/> 本地预检，成功地址写进
+/// <see cref="SubmitDraft.Previews"/>，提交时作为 previews[] 发送。列表按上游 AGENTS.md §1 的
+/// 特批视觉规则用 StackPanel + 逐项 Border 手拼，不用 ListView。
+/// </para>
 /// </summary>
 public sealed partial class SubmitExtraPage : UserControl
 {
@@ -20,6 +37,11 @@ public sealed partial class SubmitExtraPage : UserControl
 
     /// <summary>输入框的延迟绑定收集器（见 <see cref="DeferredBindings"/>）。</summary>
     private readonly DeferredBindings _bindings = new();
+
+    private Button? _previewUploadButton;
+    private ProgressBar? _previewBar;
+    private TextBlock? _previewHint;
+    private StackPanel? _previewList;
 
     public SubmitExtraPage()
     {
@@ -65,6 +87,8 @@ public sealed partial class SubmitExtraPage : UserControl
         sort.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(sort);
 
+        panel.Children.Add(BuildPreviewSection());
+
         Content = new ScrollViewer
         {
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
@@ -74,6 +98,225 @@ public sealed partial class SubmitExtraPage : UserControl
                 Children = { panel },
             },
         };
+    }
+
+    // ── 应用预览图（自上游 dv1.2.4 移植） ────────────────────────────────
+
+    /// <summary>预览图区块：标题、说明、上传按钮 + 进度条、状态行、已传列表。</summary>
+    private Control BuildPreviewSection()
+    {
+        var section = new StackPanel { Spacing = 8 };
+
+        section.Children.Add(new TextBlock
+        {
+            Text = "应用预览图（选填，最多 5 张）",
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+        });
+        section.Children.Add(new TextBlock
+        {
+            Text = "仅支持 PNG、JPEG、WebP、GIF、BMP；单张不超过 5 MB、最长边 8192px、总像素不超过 4000 万。上传后请在 15 分钟内提交。",
+            FontSize = 12,
+            Opacity = 0.65,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var uploadButton = new Button { Content = "上传预览图" };
+        uploadButton.Click += async (_, _) => await PreviewUpload_ClickAsync();
+        _previewUploadButton = uploadButton;
+
+        var bar = new ProgressBar
+        {
+            Height = 4,
+            Minimum = 0,
+            Maximum = 1,
+            IsVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _previewBar = bar;
+
+        var topRow = new Grid();
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(bar, 1);
+        bar.Margin = new Thickness(10, 0, 0, 0);
+        topRow.Children.Add(uploadButton);
+        topRow.Children.Add(bar);
+        section.Children.Add(topRow);
+
+        var hint = new TextBlock
+        {
+            FontSize = 12,
+            Opacity = 0.65,
+            IsVisible = false,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        _previewHint = hint;
+        section.Children.Add(hint);
+
+        var list = new StackPanel { Spacing = 6 };
+        _previewList = list;
+        section.Children.Add(list);
+
+        RefreshPreviewList();
+        return section;
+    }
+
+    /// <summary>选文件 → 逐张预检 → 逐张上传，成功地址写进草稿（照上游 SubmitExtraPage.xaml.cs:44-135）。</summary>
+    private async Task PreviewUpload_ClickAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null) return;
+
+        var picked = await FilePickerCompat.PickFilesAsync(
+            top, "选择预览图", allowMultiple: true,
+            new List<FilePickerFileType> { SubmitUpload.Filters.Images });
+        if (picked.Files.Count == 0) return;
+        if (picked.Error is not null)
+        {
+            ShowPreviewHint(picked.Error, error: true);
+            return;
+        }
+
+        if (_draft.Previews.Count + picked.Files.Count > SubmitDraft.MaxPreviews)
+        {
+            ShowPreviewHint($"最多 5 张预览图，当前已有 {_draft.Previews.Count} 张。", error: true);
+            return;
+        }
+
+        var paths = new List<string>();
+        foreach (var path in picked.Files)
+        {
+            var problem = PreviewImageProbe.Validate(path);
+            if (problem is not null)
+            {
+                ShowPreviewHint($"{Path.GetFileName(path)}：{problem}", error: true);
+                return;
+            }
+            paths.Add(path);
+        }
+        if (paths.Count == 0) return;
+
+        if (_previewUploadButton is { } btn) btn.IsEnabled = false;
+        if (_previewBar is { } bar) { bar.IsVisible = true; bar.Value = 0; }
+
+        try
+        {
+            foreach (var path in paths)
+            {
+                if (_previewHint is { } hintBox)
+                {
+                    hintBox.IsVisible = true;
+                    hintBox.Text = "正在上传…";
+                }
+
+                var progress = new Progress<UploadProgress>(p =>
+                {
+                    if (_previewBar is { } bar2) bar2.Value = p.Fraction;
+                    if (_previewHint is { } hintBox2)
+                        hintBox2.Text = $"正在上传 {Path.GetFileName(path)}：{p.Fraction * 100:0}%";
+                });
+
+                var result = await OssUpload.UploadAsync(path, OssPurpose.Preview, progress);
+                if (!_draft.Previews.Contains(result.Url)) _draft.Previews.Add(result.Url);
+
+                if (_previewHint is { } hintBox3)
+                    hintBox3.Text = result.OrphanMinutes > 0
+                        ? $"已上传 {_draft.Previews.Count} 张，请在 {result.OrphanMinutes} 分钟内完成提交，否则会被自动清理。"
+                        : $"已上传 {_draft.Previews.Count} 张。";
+                RefreshPreviewList();
+            }
+        }
+        catch (OssUploadException ex)
+        {
+            ShowPreviewHint(SubmitUpload.DescribeError(ex), error: true);
+            AppLog.Warning("submit", $"上传失败｜用途={OssPurpose.Preview}｜{ex.Code}｜{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            ShowPreviewHint("上传失败：" + ex.Message, error: true);
+            AppLog.Exception("submit", ex, "预览图上传失败");
+        }
+        finally
+        {
+            if (_previewBar is { } bar3) bar3.IsVisible = false;
+            if (_previewUploadButton is { } button)
+                button.Content = _draft.Previews.Count >= SubmitDraft.MaxPreviews ? "已满 5 张" : "上传预览图";
+        }
+    }
+
+    /// <summary>移除一张已传的预览图。</summary>
+    private void PreviewRemove_Click(string url)
+    {
+        _draft.Previews.Remove(url);
+        RefreshPreviewList();
+        ShowPreviewHint("已移除这张预览图。", error: false);
+    }
+
+    /// <summary>重建已传列表；按上游 AGENTS.md §1 特批：StackPanel + 逐项 Border 短行，不用 ListView。</summary>
+    private void RefreshPreviewList()
+    {
+        if (_previewList is null || _previewUploadButton is null) return;
+
+        _previewList.Children.Clear();
+        _previewUploadButton.Content = _draft.Previews.Count >= SubmitDraft.MaxPreviews ? "已满 5 张" : "上传预览图";
+
+        foreach (var url in _draft.Previews)
+        {
+            var image = new Image
+            {
+                Width = 120,
+                Height = 68,
+                Stretch = Stretch.UniformToFill,
+            };
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            {
+                try { image.Source = new Bitmap(uri.AbsoluteUri); }
+                catch { /* 加载失败就留空，不影响列表 */ }
+            }
+
+            var text = new TextBlock
+            {
+                Text = url,
+                FontSize = 11,
+                Opacity = 0.65,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 340,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            var remove = new Button { Content = "删除", VerticalAlignment = VerticalAlignment.Center };
+            remove.Click += (_, _) => PreviewRemove_Click(url);
+
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            text.Margin = new Thickness(10, 0, 0, 0);   // Avalonia Grid 没有 ColumnSpacing，用左列外边距代替
+            Grid.SetColumn(text, 1);
+            Grid.SetColumn(remove, 2);
+            body.Children.Add(image);
+            body.Children.Add(text);
+            body.Children.Add(remove);
+
+            _previewList.Children.Add(new Border
+            {
+                Padding = new Thickness(8),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                BorderBrush = ThemeBrush.Get(this, "CardStrokeColorDefaultBrush"),
+                Child = body,
+            });
+        }
+    }
+
+    /// <summary>状态行提示（上游的 ShowHint；Avalonia 侧直接改 TextBlock）。</summary>
+    private void ShowPreviewHint(string message, bool error)
+    {
+        if (_previewHint is null) return;
+        _previewHint.Text = message;
+        _previewHint.Opacity = error ? 0.85 : 0.65;
+        _previewHint.IsVisible = true;
     }
 
     // ── 小工具（本向导内几个页面共用） ──────────────────────────────────

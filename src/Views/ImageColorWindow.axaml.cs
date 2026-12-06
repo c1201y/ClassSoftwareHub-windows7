@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -89,6 +89,24 @@ public sealed partial class ImageColorWindow : Window
 
     /// <summary>隐藏窗口但保留状态；侧边栏「隐藏」时调用。</summary>
     public static void HideWindow() => _instance?.Hide();
+
+    /// <summary>
+    /// 资源管理器右键菜单「图片取色」入口（自上游 dv1.2.3-insider1.1 移植）：
+    /// 打开窗口并直接载入这张图，省掉用户再选一次。
+    /// </summary>
+    public static void ShowWithFile(string path)
+    {
+        try
+        {
+            _instance ??= new ImageColorWindow();
+            _instance.BringUp();
+            _ = _instance._page?.OpenFileAsync(path);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Exception("image-color", ex, "按文件打开图片取色窗口");
+        }
+    }
 
     /// <summary>退出应用时真正销毁（由 MainWindow 的退出链路调用；没开过就什么都不做）。</summary>
     public static void CloseForExit()

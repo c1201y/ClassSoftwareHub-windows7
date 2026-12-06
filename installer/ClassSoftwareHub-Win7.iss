@@ -22,7 +22,7 @@
 
 ; ⚠️ 唯一的版本号来源，必须和 Core/ShellConfig.cs 的 ShellVersion 一字不差（写在这里时**不带** dv 前缀）
 #ifndef DesktopVersion
-  #define DesktopVersion "1.2.0"
+  #define DesktopVersion "1.2.2"
 #endif
 
 #define AppName "ClassSoftwareHub"
@@ -39,6 +39,13 @@ AppVerName={#AppName} dv{#DesktopVersion} (Windows 7)
 AppPublisher={#AppName}
 AppPublisherURL={#AppSite}
 AppSupportURL={#AppSite}
+; 版本元信息随包（自上游 insider1.4 对齐，2026-12-06）：exe 属性页不再是空白
+VersionInfoVersion={#DesktopVersion}.0
+VersionInfoDescription={#AppName} 桌面客户端（Windows 7 移植版）
+VersionInfoCopyright=Copyright © 2026 椰汁. All rights reserved.
+; 不弹语言选择窗：直接按系统 UI 语言选（上游同款，中文环境不会再多一步）
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 DefaultDirName={localappdata}\Programs\{#AppName}-Win7
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -58,9 +65,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 ; ── 安装时展示三份条款（用户协议 / 隐私政策 / 免责声明）────────────────────
 ; 内容与站点同源：站点仓库根目录 `法律文本.ts` ⇒ 桌面端设置页「条款与声明」用的
-; Core/LegalText.cs、以及**这一页**用的 installer/Legal.rtf，都由本仓库
-; tools/sync-legal.mjs 从同一份源生成。
-;   ⇒ 要改条款：改站点那份 TS，再跑 `node tools/sync-legal.mjs`。⛔ 别手改 Legal.rtf。
+; Data/LegalDocs.cs、以及**这一页**用的 installer/Legal.rtf，都源自同一份站点文本。
+;   ⇒ 要改条款：改站点那份 TS 后重新导出 Legal.rtf（本仓库没有上游的
+;     tools/sync-legal.mjs，导出脚本在站点侧）。⛔ 别手改 Legal.rtf。
 ;
 ; ⚠️ 用 RTF 而不是 txt：Inno 的**纯文本**许可文件「不会自动换行」，得自己按列硬换行，
 ;    中文按字符算宽度更是一团糟；RTF 交给 RichEdit 排版，自带换行与字体。

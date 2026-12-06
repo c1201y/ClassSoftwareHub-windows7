@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.MigrationWindow"
+        Title="设置迁移"
+        Width="680" Height="600"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      设置迁移（自上游 dv1.2.3-insider1.1 移植）。
+
+      用途：换机器 / 重装系统时把设置带走。导入前**先列出即将发生的改动**并自动备份现有设置，
+      免得一导入就回不去了。
+    -->
+    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,Auto">
+
+        <TextBlock Grid.Row="0" Text="设置迁移" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Grid.Row="1" FontSize="12" Opacity="0.65" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Text="导出把当前设置存成一个文件；导入会列出即将发生的改动，并在导入前自动备份现有设置。" />
+
+        <Border Grid.Row="2" CornerRadius="4" BorderThickness="1"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                Padding="12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DiffPanel" Spacing="4">
+                    <TextBlock x:Name="HintText" FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                               Text="选择「导入设置」后会在这里列出改动。" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+            <Button Content="导出设置…" Click="Export_Click" />
+            <Button Content="导入设置…" Click="Import_Click" />
+            <Button x:Name="ApplyButton" Content="应用导入的设置" IsEnabled="False"
+                    Classes="accent" Click="Apply_Click" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="4" x:Name="StatusText" Margin="2,10,0,0"
+                   FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
+    </Grid>
+</Window>

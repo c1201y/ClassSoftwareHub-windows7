@@ -88,6 +88,19 @@ public static class ToolCarrier
         WebViewRuntimeService.IsRuntimeInstalled() && EntryOf(webToolId) is not null;
 
     /// <summary>
+    /// 离开工具页之后**先挂起、过一会儿才关**的工具（自上游 insider1.4 移植，2026-12-06）。
+    /// <para>
+    /// 目前只有「数学实验室」（<c>function-plot</c>）：2.4 MB 的脚本加上画布状态，
+    /// 重进有可感延迟。本地的 <see cref="Pages.ToolHostPage"/> 对**所有** Web 工具都统一
+    /// 「离开先挂起、闲置十分钟没回来才关」（自上游 dv1.2.2 移植），比上游的
+    /// 「一次性查阅类离开即关」更宽容，所以这个方法在本地只作语义标记，
+    /// 供将来若要对齐上游分档策略时使用。
+    /// </para>
+    /// </summary>
+    public static bool KeepsAlive(string? webToolId) =>
+        string.Equals(webToolId, "function-plot", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 决定这个工具走哪条路。Web 可用就返回导航参数，否则返回 null（调用方走原生页）。
     /// </summary>
     public static ToolHostRequest? RequestFor(string? webToolId, Type nativePage, object? nativeParameter)

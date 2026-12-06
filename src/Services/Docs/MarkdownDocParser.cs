@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace ClassSoftwareHub.Desktop.Services.Docs;
@@ -9,11 +10,11 @@ namespace ClassSoftwareHub.Desktop.Services.Docs;
 ///
 /// <para>
 /// 覆盖教程文章实际会用到的那些：<c>#</c> 标题、段落、<c>- / 1.</c> 列表（含两层缩进）、
-/// <c>&gt;</c> 引用、``` 代码块、<c>---</c> 分隔线、独立成行的 <c>![说明](图片)</c>，
+/// <c>&gt;</c> 引用、``` 代码块、<c>---</c> 分隔线、<c>| --- |</c> 表格、独立成行的 <c>![说明](图片)</c>，
 /// 行内交给 <see cref="DocInline"/>（粗体 / 斜体 / 行内代码 / 链接 / 裸链接）。
 /// </para>
 /// <para>
-/// ⛔ 不支持表格和 HTML 块 —— 表格按普通段落显示（原样的竖线），信息不会丢。
+/// ⛔ 不支持 HTML 块 —— 按普通段落显示原文，信息不会丢。
 /// </para>
 /// </summary>
 public static class MarkdownDocParser
@@ -105,6 +106,34 @@ public static class MarkdownDocParser
                 FlushList();
                 blocks.Add(new DocHeadingBlock(level, DocInline.Parse(headingText)));
                 i++;
+                continue;
+            }
+
+            // 表格：本行含竖线，且下一行是 |---|---| 这样的分隔行。
+            // ⛔ 判定必须看分隔行，不能只看竖线 —— 正文里随手写一个 "A | B" 不该变成表格。
+            if (trimmed.Contains('|')
+                && i + 1 < lines.Length
+                && TryTableAlignments(lines[i + 1], out var alignments))
+            {
+                FlushParagraph();
+                FlushList();
+
+                var rows = new List<IReadOnlyList<string>> { SplitTableCells(raw) };
+                i += 2;
+
+                while (i < lines.Length)
+                {
+                    var line = lines[i];
+                    if (line.Trim().Length == 0 || !line.Contains('|')) break;
+
+                    // 中间夹了重复的分隔行：跳过，别当成一行空数据
+                    if (TryTableAlignments(line, out _)) { i++; continue; }
+
+                    rows.Add(SplitTableCells(line));
+                    i++;
+                }
+
+                blocks.Add(BuildTable(rows, alignments));
                 continue;
             }
 
@@ -222,6 +251,114 @@ public static class MarkdownDocParser
         }
 
         return count >= 3;
+    }
+
+    // ── 表格 ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 判定表格的分隔行（<c>|---|:---:|---:|</c>），同时取出每列的对齐方式。
+    ///
+    /// <para>
+    /// 要求每一段都只由短横线（两边可加冒号）组成，且至少有一段。
+    /// 普通的 <c>---</c> 分隔线不含竖线，不会被误判；反过来 <c>|---|---|</c> 也不会被
+    /// <see cref="IsHorizontalRule"/> 当成分隔线（首字符是竖线）。
+    /// </para>
+    /// </summary>
+    private static bool TryTableAlignments(string line, out List<DocAlign> alignments)
+    {
+        alignments = new List<DocAlign>();
+
+        var trimmed = line.Trim();
+        if (!trimmed.Contains('|')) return false;
+
+        var cells = SplitTableCells(trimmed);
+        if (cells.Count == 0) return false;
+
+        foreach (var cell in cells)
+        {
+            var text = cell.Trim();
+            if (text.Length == 0) return false;
+
+            var left = text.StartsWith(':');
+            var right = text.EndsWith(':');
+
+            var dashes = text.Trim(':');
+            if (dashes.Length == 0) return false;
+            if (dashes.Any(c => c != '-')) return false;
+
+            alignments.Add(left && right
+                ? DocAlign.Center
+                : right ? DocAlign.Right : DocAlign.Left);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 按竖线切单元格。首尾的竖线允许省略（<c>a | b</c> 与 <c>| a | b |</c> 等价），
+    /// <c>\|</c> 是单元格内部的一个竖线，不参与切分。
+    /// </summary>
+    private static List<string> SplitTableCells(string line)
+    {
+        var cells = new List<string>();
+        var current = new StringBuilder();
+
+        var text = line.Trim();
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+
+            if (ch == '\\' && i + 1 < text.Length && text[i + 1] == '|')
+            {
+                current.Append('|');
+                i++;
+                continue;
+            }
+
+            if (ch == '|')
+            {
+                cells.Add(current.ToString());
+                current.Clear();
+                continue;
+            }
+
+            current.Append(ch);
+        }
+
+        cells.Add(current.ToString());
+
+        // 外层竖线切出来的空壳要去掉，但只去首尾各一个
+        if (cells.Count > 0 && cells[0].Trim().Length == 0) cells.RemoveAt(0);
+        if (cells.Count > 0 && cells[^1].Trim().Length == 0) cells.RemoveAt(cells.Count - 1);
+
+        return cells;
+    }
+
+    /// <summary>把切好的原始单元格拼成 <see cref="DocTableBlock"/>，列数按各行最大值补齐。</summary>
+    private static DocTableBlock BuildTable(
+        List<IReadOnlyList<string>> rows, List<DocAlign> headerAlignments)
+    {
+        var columns = headerAlignments.Count;
+        foreach (var row in rows) columns = Math.Max(columns, row.Count);
+        columns = Math.Max(1, columns);
+
+        var built = new List<DocTableRow>(rows.Count);
+        foreach (var row in rows)
+        {
+            var cells = new List<DocTableCell>(columns);
+            for (var c = 0; c < columns; c++)
+            {
+                var text = c < row.Count ? row[c] : "";
+                cells.Add(new DocTableCell(DocInline.Parse(text.Trim())));
+            }
+            built.Add(new DocTableRow(cells));
+        }
+
+        var alignments = new List<DocAlign>(columns);
+        for (var c = 0; c < columns; c++)
+            alignments.Add(c < headerAlignments.Count ? headerAlignments[c] : DocAlign.Left);
+
+        return new DocTableBlock(built, alignments);
     }
 
     private static bool TryListItem(

@@ -315,8 +315,8 @@ public static class SearchIndex
 
         // 补齐导航栏可直达、但此前未登记全局搜索的页面。TopLevel 保持 false：
         // 空关键词时只显示原有快捷入口，不把搜索框的默认列表撑长。
-        new() { Tag = "docs", Title = "文档库", Desc = "查看使用教程与帮助文档", Glyph = "\uE81C",
-                Keywords = "docs 文档库 文档 教程 帮助 使用说明 手册 guide" },
+        new() { Tag = "docs", Title = "电教指南库", Desc = "查看使用教程与帮助文档", Glyph = "\uE81C",
+                Keywords = "docs 电教指南库 文档库 文档 教程 帮助 使用说明 手册 guide" },
         new() { Tag = "dictionary", Title = "查阅单词", Desc = "查英文单词与翻译句子", Glyph = "\uE7F4",
                 Keywords = "dictionary 单词 词典 查词 翻译 英语 english 速查" },
         new() { Tag = "hubai", Title = "Hub AI", Desc = "与智能助手对话并使用工具", Glyph = "\uE939",

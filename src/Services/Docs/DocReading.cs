@@ -62,6 +62,18 @@ public static class DocReading
                     text.AppendLine();
                     break;
 
+                case DocTableBlock table:
+                    // 交回 Markdown 表格形式：模型对这种结构最熟，也不会丢掉列与列的对应关系
+                    foreach (var row in table.Rows)
+                    {
+                        text.Append("| ");
+                        foreach (var cell in row.Cells)
+                            text.Append(Plain(cell.Runs)).Append(" | ");
+                        text.AppendLine();
+                    }
+                    text.AppendLine();
+                    break;
+
                 case DocQuoteBlock quote:
                     foreach (var line in quote.Lines)
                         text.Append("> ").AppendLine(Plain(line));

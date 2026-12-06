@@ -17,7 +17,11 @@ namespace ClassSoftwareHub.Desktop.Core;
 /// 一堆用不上的东西，而这里需要的只有这几类语法 —— 够用就行。
 /// </para>
 /// <para>
-/// 仍然**不支持**代码块、图片、链接：这三样在 AI 回答里出现频率低，按纯文本显示信息也不会丢。
+/// 图片：**独占一行**的 <c>![说明](地址)</c> 与 <c>&lt;img src="地址"&gt;</c> 会渲染成真图（自上游
+/// dv1.2.3-insider1.1 移植，Markdown 写作工具要能预览插图）。行内出现的图片仍走普通行内规则。
+/// </para>
+/// <para>
+/// 仍然**不支持**代码块与链接：这两样在 AI 回答里出现频率低，按纯文本显示信息也不会丢。
 /// </para>
 /// <para>
 /// 移植说明：WinUI 的 <c>RichTextBlock + Paragraph</c> 在 Avalonia 没有对应物
@@ -128,11 +132,102 @@ public static class MarkdownText
                 continue;
             }
 
+            // 独占一行的图片（自上游 dv1.2.3-insider1.1 移植）：![说明](地址) 或 <img src="地址">
+            // ⚠️ 必须排在段落累积之前 —— 否则整行会被当文字吃掉，导出那边（MarkdownExport）也按同一口径判定。
+            if ((trimmed.StartsWith("![", StringComparison.Ordinal)
+                 || trimmed.StartsWith("<img", StringComparison.OrdinalIgnoreCase))
+                && TryImage(trimmed, out var imageAlt, out var imageSource))
+            {
+                FlushParagraph();
+                target.Children.Add(BuildImage(imageAlt, imageSource, foreground, fontSize));
+                continue;
+            }
+
             // 其余按段落累积（相邻行合并成一段，单换行不硬断 —— 中文排版里那多半是软换行）
             paragraph.Add(trimmed);
         }
 
         FlushParagraph();
+    }
+
+    /// <summary>
+    /// 识别独占一行的图片：<c>![说明](地址)</c> 或 <c>&lt;img src="地址"&gt;</c>。
+    /// 导出那边（<see cref="MarkdownExport"/>）共用同一套判定，改这里记得同步。
+    /// </summary>
+    internal static bool TryImage(string line, out string alt, out string source)
+    {
+        alt = "";
+        source = "";
+
+        var markdown = System.Text.RegularExpressions.Regex.Match(
+            line, @"^!\[([^\]]*)\]\(([^)\s]+)\)$");
+
+        if (markdown.Success)
+        {
+            alt = markdown.Groups[1].Value;
+            source = markdown.Groups[2].Value;
+            return source.Length > 0;
+        }
+
+        var tag = System.Text.RegularExpressions.Regex.Match(
+            line, @"<img\b[^>]*?\bsrc\s*=\s*[""'](?<src>[^""']+)[""'][^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        if (!tag.Success) return false;
+
+        source = System.Net.WebUtility.HtmlDecode(tag.Groups["src"].Value).Trim();
+        if (source.Length == 0) return false;
+
+        // 能取到 alt 就当说明文字。
+        var altMatch = System.Text.RegularExpressions.Regex.Match(
+            line, @"\balt\s*=\s*[""'](?<alt>[^""']*)[""']",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        alt = altMatch.Success ? System.Net.WebUtility.HtmlDecode(altMatch.Groups["alt"].Value) : "";
+        return true;
+    }
+
+    /// <summary>
+    /// 造一个图片块。地址解析不了（拼错、本地文件被移走）就退回说明文字，
+    /// 不让整页渲染失败 —— 文档库教程里插图失效不该把正文一起带走。
+    /// </summary>
+    private static Control BuildImage(string alt, string source, Brush? foreground, double fontSize)
+    {
+        try
+        {
+            // 远程地址与 file:// 直接给 Uri；其余当本地路径处理（兼容相对路径）。
+            var uri = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                || source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                ? new Uri(source)
+                : new Uri(System.IO.Path.GetFullPath(source));
+
+            var image = new Image
+            {
+                Source = new Avalonia.Media.Imaging.Bitmap(uri.LocalPath),
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                MaxWidth = 680,
+            };
+
+            return new Border
+            {
+                Child = image,
+                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(0, 8, 0, 12),
+            };
+        }
+        catch
+        {
+            return new TextBlock
+            {
+                Text = alt.Length > 0 ? alt : source,
+                FontSize = fontSize,
+                Foreground = foreground,
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 8),
+            };
+        }
     }
 
     /// <summary>

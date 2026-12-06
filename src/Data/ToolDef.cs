@@ -306,6 +306,19 @@ public static class ToolCatalog
             Glyph = "\uE721", Page = typeof(ClassSoftwareHub.Desktop.Pages.Tools.FileSearchPage),
             Group = ToolGroup.System
         },
+        // Markdown 工具（自上游 dv1.2.3-insider1.1 移植）。
+        // ⚠️ 它的页面同时被独立写作窗（侧边栏「Markdown 工具」）与右键菜单复用，
+        //    Id 要跟侧边栏模块（sidebar 里的 tool-markdown）与搜索索引对得上。
+        // ⚠️ qrcode / dotnet-env 两条已在「系统工具」区定义（2026-12-05 由 Win10 版移植），
+        //    ⛔ 不要在这里再写一遍 —— 重复条目会让工具索引页出现两张相同的卡、导航里两个同名子项。
+        new ToolDef
+        {
+            Id = "markdown", Name = "Markdown 工具",
+            Desc = "编辑与预览左右并排，支持标题、列表、表格与图片；可打开本地文件，导出文本、网页或 PDF。",
+            // E70F = 编辑（CshSymbols 有映射）
+            Glyph = "\uE70F", Page = typeof(MarkdownToolPage),
+            Group = ToolGroup.Classroom
+        },
         // 白板专杀 / AppData 管理 / 系统修复（自上游 1.8 从「实验性功能」转正进系统工具）：
         // 导航子项与索引页卡片都由这张表驱动，NavigateTagCore 里原来的三个 case 已删（按 Id 反查即可）。
         // Id 必须与原 tag 一字不差（easiguard / appdata / repair）：

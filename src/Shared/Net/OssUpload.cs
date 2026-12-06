@@ -14,11 +14,14 @@ using ClassSoftwareHub.Shared;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
-/// <summary>上传用途：软件包（私有、下载要过票据闸门）还是图标（小图、公开只读）。</summary>
+/// <summary>上传用途：软件包（私有、下载要过票据闸门）、图标（小图、公开只读）还是投稿预览图。</summary>
 public enum OssPurpose
 {
     File,
     Icon,
+
+    /// <summary>投稿用的应用预览图：固定走 <c>/api/preview</c> 规范地址，孤儿 15 分钟内回收。</summary>
+    Preview,
 }
 
 /// <summary>上传进度（已发送字节 / 总字节）。</summary>
@@ -87,6 +90,12 @@ public static class OssUpload
     /// <summary>图标还没压过就选进来的原图上限：再大就不值得解码了（与网页端一致）。</summary>
     public const long IconInputMaxBytes = 8L * 1024 * 1024;
 
+    /// <summary>
+    /// 预览地址的规范源站。服务端提交侧只接受这个源站下的 <c>/api/preview?k=…</c>，
+    /// ⛔ 不要改成当前命中的提交入口 —— 备用域回填会被判为非法预览地址。
+    /// </summary>
+    private const string PreviewPublicOrigin = "https://api.classsoftwarehub.cn";
+
     private const string DefaultContentType = "application/octet-stream";
 
     /// <summary>大文件上传可能很久：总取消交给调用方的 CancellationToken，
@@ -131,14 +140,16 @@ public static class OssUpload
         }
 
         var info = new FileInfo(filePath);
-        if (info.Length > MaxBytes)
+        // 预览图走 5 MiB 的独立上限（与服务端读取侧一致）；其它用途仍是通用上限。
+        var limitBytes = purpose == OssPurpose.Preview ? PreviewImageProbe.MaxBytes : MaxBytes;
+        if (info.Length > limitBytes)
         {
             var tooBig = new OssUploadException(
                 OssUploadErrorCode.TooLarge,
-                $"file size {info.Length} exceeds limit {MaxBytes}");
+                $"file size {info.Length} exceeds limit {limitBytes}");
             Core.AppLog.Fail("upload", tooBig,
                 $"上传中止｜文件={info.Name}｜体积={Core.AppLog.Size(info.Length)}"
-                + $"｜上限={Core.AppLog.Size(MaxBytes)}｜原因=超出体积上限");
+                + $"｜上限={Core.AppLog.Size(limitBytes)}｜原因=超出体积上限");
             throw tooBig;
         }
 
@@ -171,9 +182,14 @@ public static class OssUpload
             // 传完了才把入口记下来：签发成功但传输失败，说明这个入口未必好用
             SubmitEndpoint.Remember(baseUrl);
 
-            var url = purpose == OssPurpose.Icon
-                ? $"{baseUrl}/api/icon?k={Uri.EscapeDataString(target.Key)}"
-                : "oss://" + target.Key;
+            var url = purpose switch
+            {
+                OssPurpose.Icon => $"{baseUrl}/api/icon?k={Uri.EscapeDataString(target.Key)}",
+                // ⛔ 预览图必须回填固定源站：服务端提交侧只接受这一种规范地址，
+                //    换用备用提交域名回填会被判为非法预览地址。
+                OssPurpose.Preview => $"{PreviewPublicOrigin}/api/preview?k={Uri.EscapeDataString(target.Key)}",
+                _ => "oss://" + target.Key,
+            };
             Core.AppLog.Done("upload", $"上传完成｜文件={info.Name}｜体积={Core.AppLog.Size(info.Length)}｜引用={url}", sw.Elapsed);
             return new OssUploadResult(target.Key, url, target.OrphanMinutes, baseUrl);
         }
@@ -197,7 +213,12 @@ public static class OssUpload
             ["name"] = name,
             ["size"] = size,
             ["contentType"] = contentType,
-            ["purpose"] = purpose == OssPurpose.Icon ? "icon" : "file",
+            ["purpose"] = purpose switch
+            {
+                OssPurpose.Icon => "icon",
+                OssPurpose.Preview => "preview",
+                _ => "file",
+            },
             // 服务端据此在登记表里记下「这台设备传的」（只存哈希），将来按人追溯或清理时才有依据
             ["fp"] = DeviceFingerprint.Value,
         });
