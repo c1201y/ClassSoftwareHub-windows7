@@ -32,6 +32,8 @@
     <Compile Include="../../src/Services/EquationSolver.cs" Link="Sources/EquationSolver.cs" />
     <Compile Include="../../src/Services/MarkdownToHtml.cs" Link="Sources/MarkdownToHtml.cs" />
     <Compile Include="../../src/Services/ColorMath.cs" Link="Sources/ColorMath.cs" />
+    <Compile Include="../../src/Services/UnitConversion.cs" Link="Sources/UnitConversion.cs" />
+    <Compile Include="../../src/Services/TextDiff.cs" Link="Sources/TextDiff.cs" />
     <Compile Include="../../src/Services/ExpressionParser.cs" Link="Sources/ExpressionParser.cs" />
     <Compile Include="../../src/Services/Rational.cs" Link="Sources/Rational.cs" />
     <Compile Include="../../src/Services/LinearForm.cs" Link="Sources/LinearForm.cs" />

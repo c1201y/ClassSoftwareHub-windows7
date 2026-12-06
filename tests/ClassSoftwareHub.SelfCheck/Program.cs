@@ -175,6 +175,8 @@ internal static class Program
         CheckElevatedArtifact();
         CheckMarkdownToHtml();
         CheckColorMath();
+        CheckUnitConversion();
+        CheckTextDiff();
 
         Console.WriteLine(new string('-', 60));
         Console.WriteLine(_failed == 0 ? "全部通过。" : $"失败 {_failed} 项。");
@@ -320,5 +322,79 @@ internal static class Program
         Check("3 位 HEX 展开解析正确", parsed3 is { R: 255, G: 0, B: 0 });
 
         Check("非法 HEX 返回 null", ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("zzz") is null);
+    }
+
+    /// <summary>
+    /// 2026-12-06：单位换算表。钉住几个日常一定能验证的等式，防止换算系数被改错。
+    /// </summary>
+    private static void CheckUnitConversion()
+    {
+        static double Conv(string catId, string fromId, string toId, double v)
+        {
+            var cat = ClassSoftwareHub.Desktop.Services.UnitConversion.CategoryOf(catId);
+            var from = cat.Units.First(u => u.Id == fromId);
+            var to = cat.Units.First(u => u.Id == toId);
+            return ClassSoftwareHub.Desktop.Services.UnitConversion.Convert(v, from, to);
+        }
+
+        Check("1 km = 1000 m", Math.Abs(Conv("length", "km", "m", 1) - 1000) < 1e-9);
+        Check("1 in = 25.4 mm", Math.Abs(Conv("length", "in", "mm", 1) - 25.4) < 1e-9);
+        Check("1 kg = 1000 g", Math.Abs(Conv("mass", "kg", "g", 1) - 1000) < 1e-9);
+        Check("1 h = 3600 s", Math.Abs(Conv("time", "h", "s", 1) - 3600) < 1e-9);
+        Check("1 GB = 1024 MB", Math.Abs(Conv("storage", "GB", "MB", 1) - 1024) < 1e-9);
+        Check("1 kWh = 3.6e6 J", Math.Abs(Conv("energy", "kWh", "J", 1) - 3.6e6) < 1e-3);
+        Check("1 atm = 101325 Pa", Math.Abs(Conv("pressure", "atm", "Pa", 1) - 101325) < 1e-6);
+        Check("1 Mbps = 1e6 bps", Math.Abs(Conv("rate", "Mbps", "bps", 1) - 1e6) < 1e-6);
+
+        // 温度带偏移量，是最容易写错的一类
+        Check("0 °C = 32 °F", Math.Abs(Conv("temperature", "°C", "°F", 0) - 32) < 1e-6);
+        Check("100 °C = 212 °F", Math.Abs(Conv("temperature", "°C", "°F", 100) - 212) < 1e-6);
+        Check("0 K = -273.15 °C", Math.Abs(Conv("temperature", "K", "°C", 0) + 273.15) < 1e-6);
+
+        // 输入清洗与格式化
+        Check("换算输入会去掉逗号空格下划线",
+            Math.Abs(ClassSoftwareHub.Desktop.Services.UnitConversion.ParseInput("1,234 567_8") - 12345678) < 1e-9);
+        Check("非法输入返回 NaN",
+            double.IsNaN(ClassSoftwareHub.Desktop.Services.UnitConversion.ParseInput("abc")));
+        Check("0 格式化为 0", ClassSoftwareHub.Desktop.Services.UnitConversion.Format(0) == "0");
+        Check("极大值用科学计数法", ClassSoftwareHub.Desktop.Services.UnitConversion.Format(1e20).Contains("E"));
+    }
+
+    /// <summary>
+    /// 2026-12-06：逐行 diff 算法。钉住增/删/同的计数与顺序。
+    /// </summary>
+    private static void CheckTextDiff()
+    {
+        var r = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a\nb\nc", "a\nx\nc");
+        Check("diff：相同行数正确", r.Same == 2);
+        Check("diff：一增一删", r.Add == 1 && r.Del == 1);
+        Check("diff：顺序为先删后增",
+            r.Rows.Count == 4
+            && r.Rows[1].Kind == ClassSoftwareHub.Desktop.Services.TextDiff.RowKind.Del
+            && r.Rows[2].Kind == ClassSoftwareHub.Desktop.Services.TextDiff.RowKind.Add);
+
+        Check("diff：完全相同无增删",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("x\ny", "x\ny") is { Add: 0, Del: 0, Same: 2 });
+
+        Check("diff：纯新增",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("", "n1\nn2") is { Add: 2, Del: 0 });
+
+        Check("diff：纯删除",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("o1\no2", "") is { Add: 0, Del: 2 });
+
+        // 忽略空白 / 大小写
+        var ci = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("ABC", "abc", ignoreCase: true);
+        Check("diff：忽略大小写视为相同", ci is { Add: 0, Del: 0, Same: 1 });
+        var isp = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a  b", "a b", ignoreSpace: true);
+        Check("diff：忽略多余空白视为相同", isp is { Add: 0, Del: 0, Same: 1 });
+
+        // 末尾换行不额外算一行（与网页版口径一致）
+        Check("diff：末尾换行不新增空行",
+            ClassSoftwareHub.Desktop.Services.TextDiff.SplitLines("a\nb\n").Count == 2);
+
+        // 导出文本前缀
+        var plain = ClassSoftwareHub.Desktop.Services.TextDiff.ToPlainText(
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a", "b"));
+        Check("diff：导出文本带 +/- 前缀", plain.Contains("- a") && plain.Contains("+ b"));
     }
 }
