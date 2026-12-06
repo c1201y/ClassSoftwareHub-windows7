@@ -203,6 +203,34 @@ public static class ToolCatalog
             Desc = "两段文本逐行比较，标出新增 / 删除 / 相同行，可忽略大小写与空白。",
             Glyph = "\uE8C4", Page = typeof(TextDiffToolPage), Group = ToolGroup.System
         },
+        // 单位换算（2026-12-06 对齐网页版 tools/UnitConvertTool.vue）：长度/质量/温度/存储等，纯本地。
+        new ToolDef
+        {
+            Id = "unit-convert", Name = "单位换算",
+            Desc = "长度、质量、面积、体积、温度、时间、速度、存储、速率、能量、压强的常用单位互转。",
+            Glyph = "\uE8EF", Page = typeof(UnitConvertToolPage), Group = ToolGroup.System
+        },
+        // 图片格式转换（2026-12-06 对齐网页版 tools/ImageConvertTool.vue）：JPG/PNG/WebP + 质量 + 最长边 + 底色。
+        new ToolDef
+        {
+            Id = "image-convert", Name = "图片格式转换",
+            Desc = "批量把图片转成 JPG / PNG / WebP，可调质量、限制最长边、为透明图铺底色。",
+            Glyph = "\uE8B9", Page = typeof(ImageConvertToolPage), Group = ToolGroup.System
+        },
+        // Markdown（2026-12-06 对齐网页版 tools/MarkdownTool.vue）：编辑 + 原生渲染预览 + 复制 HTML。
+        new ToolDef
+        {
+            Id = "markdown", Name = "Markdown",
+            Desc = "边写边看：左侧编辑 Markdown，右侧实时预览，可复制原文或导出的 HTML。",
+            Glyph = "\uE8A5", Page = typeof(MarkdownToolPage), Group = ToolGroup.System
+        },
+        // 颜色转换（2026-12-06 对齐网页版 tools/ColorConvertTool.vue）：HEX/RGB/HSL 互转 + 配色方案。
+        new ToolDef
+        {
+            Id = "color-convert", Name = "颜色转换",
+            Desc = "HEX / RGB / HSL 三向互转，并生成邻近、互补、分裂、三角、四角配色方案。",
+            Glyph = "\uE790", Page = typeof(ColorConvertToolPage), Group = ToolGroup.System
+        },
         // 二维码分享（2026-12-05 自 Win10 版移植）：把链接或本机文件变成二维码，手机扫码打开/下载。
         // ⚠️ 页面自己起一个临时 HTTP 服务，所以**没网也能用**（同一局域网即可）；有效期上限 10 分钟是原版口径。
         new ToolDef

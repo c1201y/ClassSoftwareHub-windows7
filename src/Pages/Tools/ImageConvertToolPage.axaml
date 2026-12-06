@@ -1,0 +1,79 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.ImageConvertToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 图片格式转换（对齐网页版 tools/ImageConvertTool.vue，2026-12-06 移植）：
+         批量把图片转成 JPG / PNG / WebP，可调质量、限制最长边、给透明图铺底色。SkiaSharp 编码。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,*,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="图片格式转换" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="批量转换图片格式，可调质量、限制最长边、为透明图铺底色。" />
+            </StackPanel>
+
+            <!-- 选项 -->
+            <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <WrapPanel>
+                    <StackPanel Margin="0,0,20,8">
+                        <TextBlock Text="目标格式" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                        <ComboBox x:Name="FormatBox" MinWidth="110" SelectionChanged="Opt_Changed">
+                            <ComboBoxItem Content="JPG" />
+                            <ComboBoxItem Content="PNG" />
+                            <ComboBoxItem Content="WebP" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,20,8">
+                        <TextBlock x:Name="QualityLabel" Text="质量 85%" FontSize="12" Opacity="0.7" Margin="0,0,0,6" />
+                        <Slider x:Name="QualitySlider" MinWidth="150" Minimum="1" Maximum="100" Value="85"
+                                TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Quality_Changed" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,20,8">
+                        <TextBlock Text="最长边（像素）" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <CheckBox x:Name="KeepSize" Content="保持原尺寸" VerticalAlignment="Center" Checked="Opt_Changed" Unchecked="Opt_Changed" />
+                            <TextBox x:Name="MaxSideBox" Text="1920" Width="80" FontFamily="Consolas" TextChanged="Opt_Changed" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,8">
+                        <TextBlock Text="背景色（非 PNG 用，透明处填充）" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border x:Name="BgPreview" Width="28" Height="28" CornerRadius="4"
+                                    BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    Background="White" />
+                            <TextBox x:Name="BgBox" Text="#ffffff" Width="90" FontFamily="Consolas" TextChanged="Opt_Changed" />
+                        </StackPanel>
+                    </StackPanel>
+                </WrapPanel>
+            </Border>
+
+            <!-- 列表 -->
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <Grid RowDefinitions="Auto,*">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBlock Text="图片列表" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="选择图片…" Click="Pick_Click" Margin="0,0,8,0" />
+                        <Button Grid.Column="2" Content="开始转换" Click="Convert_Click" />
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" Margin="0,10,0,0" MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="ListHost" Spacing="3" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="3" Margin="0,10,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</platform:PageBase>

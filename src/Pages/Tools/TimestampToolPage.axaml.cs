@@ -15,6 +15,10 @@ public sealed partial class TimestampToolPage : PageBase
 {
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    // 复制要用「纯数字」，不能直接复制界面文本（界面上毫秒那行带 " ms" 后缀）
+    private string _nowSecText = "";
+    private string _nowMsText = "";
+
     public TimestampToolPage()
     {
         InitializeComponent();
@@ -41,13 +45,16 @@ public sealed partial class TimestampToolPage : PageBase
     {
         var now = DateTimeOffset.Now;
         var sec = now.ToUnixTimeSeconds();
-        NowSec.Text = sec.ToString(CultureInfo.InvariantCulture);
-        NowMs.Text = now.ToUnixTimeMilliseconds() + " ms";
+        var ms = now.ToUnixTimeMilliseconds();
+        _nowSecText = sec.ToString(CultureInfo.InvariantCulture);
+        _nowMsText = ms.ToString(CultureInfo.InvariantCulture);
+        NowSec.Text = _nowSecText;
+        NowMs.Text = _nowMsText + " ms";
         NowLocal.Text = "本地时间：" + now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
-    private async void CopySec_Click(object sender, RoutedEventArgs e) => await CopyAsync(NowSec.Text);
-    private async void CopyMs_Click(object sender, RoutedEventArgs e) => await CopyAsync(NowMs.Text);
+    private async void CopySec_Click(object sender, RoutedEventArgs e) => await CopyAsync(_nowSecText);
+    private async void CopyMs_Click(object sender, RoutedEventArgs e) => await CopyAsync(_nowMsText);
 
     // ── ② 时间戳 → 时间 ───────────────────────────────────────
     private void TsInput_TextChanged(object? sender, TextChangedEventArgs e)
