@@ -96,7 +96,7 @@ public sealed partial class SidebarAppsPage : PageBase
         else set.Remove(id);
 
         var ordered = QuickCandidates().Select(c => c.Id).Where(set.Contains).ToList();
-        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered.Distinct());
         App.Settings.Save();
         try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
         BuildQuickChoices();
@@ -198,7 +198,7 @@ public sealed partial class SidebarAppsPage : PageBase
             ok.Click += (_, __) =>
             {
                 var ordered = QuickCandidates().Select(c => c.Id).Where(picked.Contains).ToList();
-                App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+                App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered.Distinct());
                 App.Settings.Save();
                 try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
                 win.Close();
@@ -274,7 +274,7 @@ public sealed partial class SidebarAppsPage : PageBase
         if (set.Contains(id)) set.Remove(id); else set.Add(id);
 
         var ordered = QuickCandidates().Select(c => c.Id).Where(set.Contains).ToList();
-        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered);
+        App.Settings.Current.SidebarQuickButtons = string.Join(",", ordered.Distinct());
         App.Settings.Save();
         try { Views.ToolSidebarWindow.ApplySetting(); } catch { }
         BuildQuickChoices();

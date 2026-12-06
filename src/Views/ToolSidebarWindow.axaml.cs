@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -289,6 +289,9 @@ public sealed partial class ToolSidebarWindow : Window
     /// </summary>
     private static readonly Dictionary<string, ToolSidebarWindow> _pool = new();
     private static DispatcherTimer? _topmostWatch;
+
+    /// <summary>底排可见按钮签名的上一次值（只有变化时才写一条日志，避免重排时刷屏）。</summary>
+    private static string _lastFooterSignature = "";
     private static IntPtr _lastTopmostForeground;
 
     /// <summary>这条实例贴的边：left | right | top | bottom。**实例级** —— 设置里那个 "both" 是拆出来的两条，不是它的值。</summary>
@@ -701,12 +704,15 @@ public sealed partial class ToolSidebarWindow : Window
     /// <param name="ratioEdge">换边时：需要在建/取实例瞬间就吃到的沿边比例的那条边。</param>
     /// <param name="ratio">与 <paramref name="ratioEdge"/> 配套的比例值。</param>
 
-    /// <summary>设置改完之后统一刷一遍：样式视图（含快捷行）+ 尺寸。</summary>
+    /// <summary>设置改完之后统一刷一遍：样式视图（含快捷行）+ 底排可见性 + 尺寸。</summary>
     private void RefreshAfterSettings()
     {
         try
         {
             SyncStyleViews();
+            // ⚠️ 2026-12-06：底排逐颗显隐是在 ApplyEdgeLayout 里做的，以前这里不调它 ——
+            //    于是设置页改了「底部按钮」开关后，已展开的侧边栏不会跟着变。
+            ApplyEdgeLayout();
             ApplySize();
             MoveToEdge();
         }
@@ -2002,6 +2008,7 @@ public sealed partial class ToolSidebarWindow : Window
                 .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => x.Trim().ToLowerInvariant())
                 .Where(x => x.Length > 0)
+                .Distinct()          // 老存档里可能有重复项（写入端以前没去重），这里再兜一道
                 .ToList();
 
             QuickGrid.Children.Clear();
@@ -3870,13 +3877,23 @@ public sealed partial class ToolSidebarWindow : Window
             // 但**别靠 Visibility 反推高度**：尺寸那几处都有独立的"可见颗数"分支
             //    （<see cref="PlannedSize"/> / <see cref="ExpandedLimits"/> / <see cref="ApplyScrollLimit"/>），
             //    靠 Visibility 算会在"重排前先量尺寸"的顺序上算错。
-            var hiddenFooter = App.Settings.Current.SidebarFooterHidden ?? Array.Empty<string>();
+            // 可见判定统一走 FooterButtonVisible：同时认 SidebarFooterHidden 与 SidebarQuickButtons
+            // （设置页那几个开关写的是后者，以前只看前者 → 改了没反应，2026-12-06 修）。
             foreach (var (key, btn) in FooterItems())
-                btn.IsVisible = !hiddenFooter.Contains(key);
+                btn.IsVisible = FooterButtonVisible(key);
 
             var footerCount = VisibleFooterCount();
             FooterStack.IsVisible = footerCount > 0;
             Sep.IsVisible = footerCount > 0;
+
+            // 排障用：底排到底显示了哪几颗（只在变化时记一条，别在拖动/重排时刷屏）。
+            // 设置页「底部按钮」那排开关是否真的生效，看这条日志即可。
+            var visibleKeys = string.Join(",", FooterItems().Where(i => i.Btn.IsVisible).Select(i => i.Key));
+            if (visibleKeys != _lastFooterSignature)
+            {
+                _lastFooterSignature = visibleKeys;
+                Core.AppLog.Debug("sidebar", $"底排按钮可见=[{visibleKeys}] 共{footerCount}颗");
+            }
 
             // 贴上下边时为按钮留出宽度，避免堆叠
             foreach (var b in _toolButtons)
@@ -3906,9 +3923,9 @@ public sealed partial class ToolSidebarWindow : Window
             // ── 网格面板：顶条那四颗小键也按「侧边布局 → 侧边栏底部按钮」的开关逐颗显隐
             //    （两套展开样式共用同一份设置，免得"设置里关掉了、网格上还在"）。
             //    「打开应用」那颗没进来 —— 网格末尾固定补的「主页」格子干的就是同一件事。
-            if (GridHideButton is not null) GridHideButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Hide);
-            if (GridPinButton is not null) GridPinButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Pin);
-            if (GridFoldButton is not null) GridFoldButton.IsVisible = !hiddenFooter.Contains(SidebarFooterKeys.Fold);
+            if (GridHideButton is not null) GridHideButton.IsVisible = FooterButtonVisible(SidebarFooterKeys.Hide);
+            if (GridPinButton is not null) GridPinButton.IsVisible = FooterButtonVisible(SidebarFooterKeys.Pin);
+            if (GridFoldButton is not null) GridFoldButton.IsVisible = FooterButtonVisible(SidebarFooterKeys.Fold);
 
             // 箭头 = "点了会往哪边收"：贴着哪条边就朝哪边收（网格顶条那颗同理）
             var dir = edge;
@@ -4061,13 +4078,42 @@ public sealed partial class ToolSidebarWindow : Window
     };
 
     /// <summary>
-    /// 底排当前**可见**几颗（0~5）—— 按设置里"关掉了哪几颗"过滤。
-    /// 尺寸处处用它，不要写死 5：逐颗开关之后，少一颗面板就得少一截。
+    /// 底排当前**可见**几颗（0~4）。
+    ///
+    /// <para>
+    /// 尺寸处处用它，不要写死颗数：逐颗开关之后，少一颗面板就得少一截。
+    /// </para>
+    /// <para>
+    /// ⚠️ 2026-12-06 修：以前按 <see cref="SidebarFooterKeys.All"/> 数（5 个，含没有对应按钮的
+    /// <c>reset</c>），于是默认状态下算成 5 颗、实际只有 4 颗 —— 面板每次多留一颗按钮的高度。
+    /// 现在只数**真实存在**的按钮（<see cref="FooterItems"/>）+ 同一套可见判定。
+    /// </para>
     /// </summary>
-    private static int VisibleFooterCount()
+    private int VisibleFooterCount()
+        => FooterItems().Count(item => FooterButtonVisible(item.Key));
+
+    /// <summary>
+    /// 底排某一颗按钮该不该显示。
+    ///
+    /// <para>
+    /// 2026-12-06 修：以前这里**只看** <c>SidebarFooterHidden</c>，而设置页里那几个
+    /// 「底部按钮」开关写的是 <c>SidebarQuickButtons</c> —— 两套设置互不相通，
+    /// 于是用户在设置里关掉一颗，竖排样式下面那颗照样在（「能改，但改不了」）。
+    /// 现在两个都认：任一为"关"就不显示，两套设置谁写都生效。
+    /// </para>
+    /// <para>⚠️ <c>SidebarQuickButtons</c> 为空时按"全显示"处理 —— 老存档没这一项，别把底排整个弄没。</para>
+    /// </summary>
+    private static bool FooterButtonVisible(string key)
     {
         var hidden = App.Settings.Current.SidebarFooterHidden ?? Array.Empty<string>();
-        return SidebarFooterKeys.All.Count(k => !hidden.Contains(k));
+        if (hidden.Contains(key)) return false;
+
+        var quick = (App.Settings.Current.SidebarQuickButtons ?? "")
+            .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim().ToLowerInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        if (quick.Count == 0) return true;
+        return quick.Contains(key);
     }
 
     private double Scale() => RenderScaling > 0 ? RenderScaling : 1.0;
