@@ -45,9 +45,9 @@
                             </views:SettingsCard.HeaderIcon>
                             <ComboBox x:Name="SidebarTopMostCombo" MinWidth="230"
                                       SelectionChanged="SidebarTopMost_SelectionChanged">
-                                <ComboBoxItem Content="仅启动时置顶" Tag="startup" />
-                                <ComboBoxItem Content="切到别的窗口后置顶（推荐）" Tag="change" />
-                                <ComboBoxItem Content="每 50ms 置顶（低配电脑会卡）" Tag="fast" />
+                                <ComboBoxItem Content="仅启动时置顶一次" Tag="startup" />
+                                <ComboBoxItem Content="持续置顶（推荐）" Tag="change" />
+                                <ComboBoxItem Content="持续置顶·加急（全屏游戏用）" Tag="fast" />
                             </ComboBox>
                         </views:SettingsCard>
 
