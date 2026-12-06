@@ -675,10 +675,14 @@ public partial class App : Application
             ShellDeferredForOobe = deferForOobe;
             Platform.PortLog.Step("App: 开始构造主窗口");
             // 提前触发构建身份判定：启动日志里留一行「官方 / 社区」，排障时不用猜用户装的是哪个包
+            var swStartup = System.Diagnostics.Stopwatch.StartNew();
             _ = Core.BuildIdentity.BuildId;
+            Platform.PortLog.Step($"启动计时: BuildIdentity 完成 = {swStartup.ElapsedMilliseconds} ms");
             try
             {
+                swStartup.Restart();
                 MainWindow = new MainWindow();
+                Platform.PortLog.Step($"启动计时: new MainWindow() 完成 = {swStartup.ElapsedMilliseconds} ms");
 
                 // ⚠️ 等向导的那一轮**先别交给 Avalonia**：框架在 OnFrameworkInitializationCompleted
                 //    返回后会把这个窗口直接 Show 出来，向导就被压在主界面底下了。

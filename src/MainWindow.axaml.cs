@@ -116,26 +116,52 @@ public sealed partial class MainWindow : Window
     private bool _sheetReady;
     private string _sheetUrl = "";
 
+    /// <summary>
+    /// 启动计时是否打点：只有带 <c>--perf-probe</c> 启动才开（2026-12-06）。
+    ///
+    /// <para>
+    /// ⚠️ 为什么不常开：<see cref="Core.AppLog"/> 每写一行都 <c>Flush()</c> 落盘（为了强杀 / 崩溃后
+    /// 还能读到那一行）。启动链上原本已有十几条打点，再加十来条计时探针实测会把首屏拖慢 ~400ms ——
+    /// 探针本身成了瓶颈，测出来的数字就没意义了。所以探针只在测量时开。
+    /// </para>
+    /// </summary>
+    private static readonly bool PerfProbe =
+        Environment.GetCommandLineArgs().Any(a => a.Equals("--perf-probe", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>只在 perf 探针模式下打一条启动计时（默认零开销、零日志）。</summary>
+    private static void ProbeStep(string stage, long ms)
+    {
+        if (PerfProbe) Platform.PortLog.Step($"启动计时: {stage} = {ms} ms");
+    }
+
     public MainWindow()
     {
+        var swCtor = System.Diagnostics.Stopwatch.StartNew();
         Platform.PortLog.Step("MainWindow: 构造函数开始");
         InitializeComponent();
-        Platform.PortLog.Step("MainWindow: InitializeComponent 完成");
+        ProbeStep("InitializeComponent", swCtor.ElapsedMilliseconds);
 
         Title = ShellConfig.WindowTitle;
 
         _bridge = new BridgeService(this, _settings);
+        ProbeStep("new BridgeService", swCtor.ElapsedMilliseconds);
 
+        swCtor.Restart();
         ConfigureWindow();
         ConfigureTitleBar();
+        ProbeStep("ConfigureWindow+TitleBar", swCtor.ElapsedMilliseconds);
+        swCtor.Restart();
         ApplyTheme(_settings.Current.Theme);
         ApplyBackdrop(_settings.Current.Backdrop);
+        ProbeStep("ApplyTheme+Backdrop", swCtor.ElapsedMilliseconds);
         Platform.PortLog.Step("MainWindow: 窗口/标题栏/主题/材质 配置完成");
 
         Closed += OnWindowClosed;
 
         // ⛔ 主窗口壳层里的 ScrollViewer 同样要摘手势识别器（崩溃根因见 ScrollGestureFix）
+        swCtor.Restart();
         Platform.ScrollGestureFix.Install(this);
+        ProbeStep("ScrollGestureFix.Install", swCtor.ElapsedMilliseconds);
 
         // 托盘图标：关窗口收托盘、开机最小化收托盘、托盘菜单（工具浮窗 / 退出）都靠它
         InitTray();
@@ -144,12 +170,18 @@ public sealed partial class MainWindow : Window
         Platform.PortLog.Step("MainWindow: 托盘 + 侧边栏就绪（侧边栏此时已可见）");
 
         // 下载跑完（成功 / 失败）→ 弹系统通知。谁在盯着弹窗的那条不弹，交给弹窗自己收尾。
+        swCtor.Restart();
         DownloadManager.Current.Finished += OnDownloadFinished;
+        ProbeStep("DownloadManager.Current", swCtor.ElapsedMilliseconds);
 
         // ===== 原生界面 =====
         // 软件内容来自内容包（开发时读站点工程 dist/content，正式版走远端 manifest）
-        App.Content.Load();
-        Platform.PortLog.Step("MainWindow: 内容包已加载");
+        //
+        // ⚠️ 2026-12-06 启动提速：Content.Load() 从构造函数里挪到**首屏之后**（见下方 DeferContentLoad）。
+        //    实测它要 ~100ms（读 147 个 apps 的 json + 分类/平台/镜像/文案），
+        //    而首屏（WelcomePage）只在 Loaded 里读 App.Content.Apps，不阻塞窗口露脸。
+        //    Load 结束会触发 Content.Changed，WelcomePage 已订阅，数字会自己刷新上屏。
+        Platform.PortLog.Step("MainWindow: 内容包改为首屏后加载");
 
         // ⛔ 初次配置期间不建 Shell 首页：主窗口这会儿是隐形的，首页那一帧照样要占掉
         //    一整个渲染周期 —— 实测会把刚弹出来的向导窗口压成 1 秒多的空白窗。
@@ -161,15 +193,18 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            swCtor.Restart();
             NativeShell.Init();
+            ProbeStep("NativeShell.Init", swCtor.ElapsedMilliseconds);
             Platform.PortLog.Step("MainWindow: 原生外壳 ShellPage.Init 完成");
         }
+        swCtor.Restart();
         NativeShell.SetIcon(LoadAppIconImage());
+        ProbeStep("LoadAppIconImage", swCtor.ElapsedMilliseconds);
         Platform.PortLog.Step("MainWindow: 标题栏图标已设置");
 
         // 后台同步内容包（远端发布过 content/manifest.json 才会真的下载；没有就继续用本机数据）
         _ = SyncContentAsync();
-
         // 开机自启 + 「开机最小化」：注册表里会带 --minimized，启动时收进任务栏
         _startMinimized = Environment.GetCommandLineArgs()
             .Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
@@ -184,8 +219,42 @@ public sealed partial class MainWindow : Window
 
         StartWindowVisibilityWatchdog();
 
+        // 首屏之后再把内容包读进来（启动提速，见上方注释）。
+        // 用 Loaded 优先级排队：等窗口这一帧画完再干活，不占首屏时间。
+        DeferContentLoad();
+
         _ = BootAsync();
         Platform.PortLog.Step("MainWindow: 构造函数全部完成（窗口对象可用）");
+    }
+
+    /// <summary>
+    /// 把 <see cref="App.Content"/> 的加载推迟到首屏之后（2026-12-06 启动提速）。
+    ///
+    /// <para>
+    /// 原来这一步在构造函数里同步跑，实测 ~100ms（147 个 apps 的 json + 分类 / 平台 / 镜像 / 文案）。
+    /// 首屏 WelcomePage 只在 <c>Loaded</c> 里读 <c>App.Content.Apps</c>，并不需要它在构造期就绪。
+    /// </para>
+    /// <para>
+    /// ⚠️ 必须在 UI 线程上跑：<c>Content.Changed</c> 的订阅方（WelcomePage 等）会直接改控件。
+    /// 所以不丢给 <c>Task.Run</c>，而是用 <see cref="DispatcherPriority.Loaded"/> 排到首帧之后 ——
+    /// 窗口先露脸，紧接着这一帧空闲再读文件。
+    /// </para>
+    /// </summary>
+    private void DeferContentLoad()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                App.Content.Load();
+                ProbeStep("App.Content.Load（首屏后）", sw.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                Core.AppLog.Catch("content", "首屏后加载内容包", ex, Core.LogLevel.Debug);
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     /// <summary>
@@ -1716,6 +1785,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            var swTray = System.Diagnostics.Stopwatch.StartNew();
             // 托盘图标一：主界面（左键 = 主窗口显示/收起）
             _tray = new Win32TrayIcon(IconPath());
             _tray.LeftClick += ToggleMainWindow;
@@ -1750,8 +1820,13 @@ public sealed partial class MainWindow : Window
             // 屏幕右边那条工具侧边栏（全屏放 PPT 时也够得着工具）
             // ⛔ 初次配置期间先不摆：向导是那时唯一的窗口，侧边栏压上来会抢镜；
             //    向导收尾时 WelcomeWindow.ApplySettings 会按用户刚选的值把它摆出来。
+            ProbeStep("两个托盘图标 Setup 完成", swTray.ElapsedMilliseconds);
             if (!App.ShellDeferredForOobe)
+            {
+                var swSidebar = System.Diagnostics.Stopwatch.StartNew();
                 Views.ToolSidebarWindow.ApplySetting();
+                ProbeStep("侧边栏 ApplySetting", swSidebar.ElapsedMilliseconds);
+            }
 
             // 记着"上一次在用的窗口"（点了侧边栏之后前台就变成我们自己了，"关前台应用"得知道原本是谁）
             Services.TeachingActions.StartFocusWatcher();

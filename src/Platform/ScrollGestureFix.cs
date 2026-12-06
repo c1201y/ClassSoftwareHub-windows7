@@ -104,16 +104,40 @@ internal static class ScrollGestureFix
             if (coll is null) return;
 
             // 内部是 List<GestureRecognizer> _recognizers（公开 API 只有 Count、没有 Remove）
-            var field = coll.GetType().GetField("_recognizers", BindingFlags.NonPublic | BindingFlags.Instance);
+            //
+            // ⚠️ 2026-12-06 修：这里原来只在**当前类型**上找字段（默认 BindingFlags 不含继承链），
+            //    实测日志显示类型是对的（GestureRecognizerCollection）、字段也确实存在，
+            //    但 GetField 返回 null —— 说明字段定义在**基类**上，而运行时类型是它的子类。
+            //    改成沿继承链逐级往上找。
+            var collType = coll.GetType();
+            System.Reflection.FieldInfo? field = null;
+            for (var t = collType; t is not null && field is null; t = t.BaseType)
+                field = t.GetField("_recognizers", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+
             if (field?.GetValue(coll) is not IList items)
             {
-                // 取不到字段 = Avalonia 改了内部结构，本修复静默失效会让 0xC00000FD 栈溢出
-                // 以「以前修好了、现在又崩」的形式回归。每个控件都会走到这里，只记第一条。
+                // ⚠️ 2026-12-06：这里以前**只要取不到字段就报「修复失效」**，是误报。
+                //    实测启动时那条告警紧跟着就是好几条「已移除识别器=1」——
+                //    说明修复本身是好的。真正的原因是控件还没 realize 时
+                //    GestureRecognizers 集合尚未把内部 list 建起来（字段为 null），
+                //    此时不是"反射坏了"，只是"这会儿没东西可摘"。
+                //
+                //    所以现在只在**反射本身失败**（字段在这个类型上根本不存在）时才告警；
+                //    字段存在但值为 null → 静默跳过，等 Strip 的重试轮次再来。
+                if (field is not null) return;
+
                 if (!_reflectionWarned)
                 {
                     _reflectionWarned = true;
+                    // 2026-12-06：以前这里只报「取不到」，看不出到底哪里不对（类型变了？字段没了？
+                    // 还是拿到的是别的集合？）。把运行时类型和它实际有的字段一起记下来。
+                    var actualType = coll.GetType();
+                    var fieldNames = string.Join(",", actualType
+                        .GetFields(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                        .Select(f => f.Name));
                     Core.AppLog.Warn("ui",
                         "滚动手势修复失效｜原因=私有字段 _recognizers 取不到（Avalonia 版本变化？）"
+                        + $"｜实际类型={actualType.FullName}｜该类型字段=[{fieldNames}]"
                         + "｜影响=0xC00000FD 栈溢出可能回归");
                 }
                 return;
