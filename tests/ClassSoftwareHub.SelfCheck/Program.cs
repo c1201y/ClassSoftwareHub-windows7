@@ -173,6 +173,7 @@ internal static class Program
             SoftwareSlug.EnsureUnique("demo", System.Array.Empty<string>()) == "demo");
 
         CheckElevatedArtifact();
+        CheckMarkdownToHtml();
 
         Console.WriteLine(new string('-', 60));
         Console.WriteLine(_failed == 0 ? "全部通过。" : $"失败 {_failed} 项。");
@@ -242,5 +243,43 @@ internal static class Program
         }
         catch (InvalidOperationException) { ctrlRejected = true; }
         Check("拒绝脚本内的控制字符", ctrlRejected);
+    }
+
+    /// <summary>
+    /// 2026-12-06：Markdown 工具「复制 HTML」用的转换器。
+    /// 重点是**转义**——原始 HTML 必须变成文本，绝不能原样进输出（否则就是注入）。
+    /// </summary>
+    private static void CheckMarkdownToHtml()
+    {
+        var h1 = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("# 标题");
+        Check("Markdown 标题渲染为 h1", h1.Contains("<h1>标题</h1>"));
+
+        var bold = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("这是**粗体**");
+        Check("Markdown 粗体渲染为 strong", bold.Contains("<strong>粗体</strong>"));
+
+        var italic = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("这是*斜体*");
+        Check("Markdown 斜体渲染为 em", italic.Contains("<em>斜体</em>"));
+
+        var code = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("`x = 1`");
+        Check("Markdown 行内代码渲染为 code", code.Contains("<code>x = 1</code>"));
+
+        var link = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("[官网](https://example.com)");
+        Check("Markdown 链接渲染为 a", link.Contains("<a href=\"https://example.com\">官网</a>"));
+
+        var table = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("| a | b |\n|---|---|\n| 1 | 2 |");
+        Check("Markdown 表格渲染为 table", table.Contains("<table>") && table.Contains("<th>a</th>") && table.Contains("<td>1</td>"));
+
+        // ⚠️ 注入防护：原始 <script> 必须被转义，输出里不能出现真正的标签
+        var xss = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("<script>alert(1)</script>");
+        Check("Markdown 转义原始 HTML（防注入）",
+            xss.Contains("&lt;script&gt;") && !xss.Contains("<script>"));
+
+        // 引号也要转义，免得属性逃逸
+        var quote = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("[x](a\"onmouseover=1)");
+        Check("Markdown 转义引号", quote.Contains("&quot;"));
+
+        var fence = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("```csharp\nvar a = 1;\n```");
+        Check("Markdown 围栏代码块渲染为 pre/code",
+            fence.Contains("<pre><code class=\"language-csharp\">") && fence.Contains("var a = 1;"));
     }
 }
