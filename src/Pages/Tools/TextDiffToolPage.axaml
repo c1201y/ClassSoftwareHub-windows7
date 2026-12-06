@@ -1,0 +1,70 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.TextDiffToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 文本对比（对齐网页版 tools/TextDiffTool.vue，2026-12-05 移植）：
+         两段文本逐行 LCS diff，标出增 / 删 / 同，可忽略大小写与空白。纯本地。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="文本对比" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="两段文本逐行比较，标出新增、删除与相同行。" />
+            </StackPanel>
+
+            <Grid Grid.Row="1" Margin="0,14,0,0" ColumnDefinitions="*,*">
+                <Border CornerRadius="10" Padding="14" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="原文" FontSize="13" FontWeight="Bold" Margin="0,0,0,8" />
+                        <TextBox x:Name="LeftBox" AcceptsReturn="True" TextWrapping="Wrap" Height="180"
+                                 FontFamily="Consolas" FontSize="13" Watermark="原始文本" TextChanged="Any_Changed" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Margin="14,0,0,0" CornerRadius="10" Padding="14" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="新文" FontSize="13" FontWeight="Bold" Margin="0,0,0,8" />
+                        <TextBox x:Name="RightBox" AcceptsReturn="True" TextWrapping="Wrap" Height="180"
+                                 FontFamily="Consolas" FontSize="13" Watermark="修改后的文本" TextChanged="Any_Changed" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                            <TextBlock Text="结果" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                            <CheckBox x:Name="IgnoreCase" Content="忽略大小写" Margin="8,0,0,0" Checked="Any_Changed" Unchecked="Any_Changed" />
+                            <CheckBox x:Name="IgnoreSpace" Content="忽略空白" Checked="Any_Changed" Unchecked="Any_Changed" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="复制" Click="Copy_Click" IsEnabled="False" x:Name="CopyBtn" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="14" x:Name="Stats" IsVisible="False">
+                        <TextBlock x:Name="StatAdd" FontSize="12.5" Foreground="#0F7B0F" />
+                        <TextBlock x:Name="StatDel" FontSize="12.5" Foreground="#C42B1C" />
+                        <TextBlock x:Name="StatSame" FontSize="12.5" Opacity="0.7" />
+                    </StackPanel>
+                    <TextBlock x:Name="DiffBody" FontFamily="Consolas" FontSize="12.5" TextWrapping="Wrap"
+                               MaxHeight="300" />
+                    <TextBlock x:Name="EmptyHint" FontSize="12" Opacity="0.6" Text="两侧都输入文本后显示差异。" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="3" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>

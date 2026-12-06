@@ -1,0 +1,98 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.TimestampToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 时间戳转换（对齐网页版 tools/TimestampTool.vue，2026-12-05 移植）：
+         当前秒/毫秒实时走秒、时间戳↔日期双向转换、相对时间。纯本地计算，无网络。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="时间戳转换" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="Unix 时间戳与日期互转，秒 / 毫秒自动识别。" />
+            </StackPanel>
+
+            <!-- ① 当前时间戳 -->
+            <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="当前时间戳" FontSize="13" FontWeight="Bold" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="NowSec" FontFamily="Consolas" FontSize="18" />
+                            <TextBlock x:Name="NowMs" FontFamily="Consolas" FontSize="14" Opacity="0.7" />
+                            <TextBlock x:Name="NowLocal" FontSize="12" Opacity="0.6" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="复制秒" Click="CopySec_Click" />
+                            <Button Content="复制毫秒" Click="CopyMs_Click" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ② 时间戳 → 时间 -->
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="时间戳 → 时间" FontSize="13" FontWeight="Bold" />
+                    <TextBox x:Name="TsInput" Watermark="输入 10 位（秒）或 13 位（毫秒）时间戳"
+                             FontFamily="Consolas" TextChanged="TsInput_TextChanged" />
+                    <StackPanel x:Name="TsOut" Spacing="6" IsVisible="False">
+                        <Grid ColumnDefinitions="56,*">
+                            <TextBlock Text="本地" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" x:Name="TsLocal" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56,*">
+                            <TextBlock Text="UTC" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" x:Name="TsUtc" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56,*">
+                            <TextBlock Text="ISO" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" x:Name="TsIso" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" />
+                        </Grid>
+                        <TextBlock x:Name="TsRelative" FontSize="12" Opacity="0.7" />
+                    </StackPanel>
+                    <TextBlock x:Name="TsHint" FontSize="12" Opacity="0.6" Text="输入有效时间戳后显示对应时间。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ③ 时间 → 时间戳 -->
+            <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="时间 → 时间戳" FontSize="13" FontWeight="Bold" />
+                    <TextBox x:Name="DateInput" Watermark="yyyy-MM-dd HH:mm:ss（本地时区）"
+                             FontFamily="Consolas" TextChanged="DateInput_TextChanged" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="填当前时间" Click="FillNow_Click" />
+                    </StackPanel>
+                    <StackPanel x:Name="DateOut" Spacing="6" IsVisible="False">
+                        <Grid ColumnDefinitions="56,*">
+                            <TextBlock Text="秒" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" x:Name="DateSec" FontFamily="Consolas" FontSize="13" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56,*">
+                            <TextBlock Text="毫秒" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" x:Name="DateMs" FontFamily="Consolas" FontSize="13" />
+                        </Grid>
+                        <TextBlock x:Name="DateRelative" FontSize="12" Opacity="0.7" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="4" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>
