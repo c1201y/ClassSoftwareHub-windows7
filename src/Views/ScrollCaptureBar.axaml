@@ -1,0 +1,64 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.ScrollCaptureBar"
+        SystemDecorations="None" ShowInTaskbar="False" CanResize="False"
+        ShowActivated="False" Background="Transparent"
+        SizeToContent="WidthAndHeight">
+
+    <!--
+      长截屏的控制条（上游 2026-12-06，Avalonia 移植）。
+
+      只做三件事：显示截到的样子（缩略图）、告诉用户「接着滚」、随时能停。
+      ⚠️ 它自己**不能出现在长图里**：优先摆在选区外面的空地上；实在没地方（选区占满全屏）时，
+         抓帧那几毫秒会先把窗口藏起来，抓完立刻显示（见 BeforeGrab / AfterGrab）。
+
+      ⚠️ 移植说明（WinUI → Avalonia）：
+        · 原版根 Grid RequestedTheme="Dark" + 卡片硬编码深色 → 本仓库自绘浮窗惯例就是
+          硬编码深色底（跟贴图/框选层一致），主题资源键换成 DynamicResource；
+        · FontIcon → fa:FontIcon（本仓库内嵌字体走 FluentAvalonia 的映射）；
+        · 窗口壳按 SnipOverlayWindow / StickerWindow 的自绘模式：SystemDecorations=None。
+          原版还想给这层走 Blur 透明（TransparencyLevelHint）—— Win7 没有 DWM 模糊，
+          且卡片本体就是 F2 不透明深色，这里直接去掉提示、窗口底保持透明让圆角外露桌面；
+        · SizeToContent 让内容决定窗口大小（原版用 AppWindow.MoveAndResize 按 Measure 摆），
+          摆位仍由代码按物理像素算（见 .cs 的 Place）。
+    -->
+    <Grid x:Name="Root">
+        <Border x:Name="Card" CornerRadius="12" Background="#F2181818"
+                BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <!-- 缩略图：截到什么样子，一眼能看到 -->
+                <Border Width="120" Height="84" CornerRadius="6" Background="#FF0A0A0A"
+                        BorderBrush="#22FFFFFF" BorderThickness="1">
+                    <Panel>
+                        <Image x:Name="Thumb" Stretch="Uniform" />
+                        <TextBlock x:Name="ThumbEmpty" Text="等待滚动" FontSize="11"
+                                   Foreground="#66FFFFFF"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Panel>
+                </Border>
+
+                <StackPanel VerticalAlignment="Center" Spacing="3" Width="196">
+                    <TextBlock Text="长截屏" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                    <TextBlock Text="用滚轮上下滚动，截到想要的位置后点完成。"
+                               FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Counter" Text="还没开始截取" FontSize="11.5"
+                               Foreground="#8CFFFFFF" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="BtnCancel" Click="Cancel_Click" Width="44" Height="40" Padding="0"
+                            Background="#22FFFFFF" BorderThickness="0"
+                            ToolTip.Tip="取消长截屏">
+                        <fa:FontIcon Glyph="&#xE711;" FontSize="15" Foreground="#FFFFFFFF" />
+                    </Button>
+                    <Button x:Name="BtnDone" Click="Done_Click" Width="52" Height="40" Padding="0"
+                            Background="#FF2B7CD3" BorderThickness="0"
+                            ToolTip.Tip="完成，进入编辑">
+                        <fa:FontIcon Glyph="&#xE73E;" FontSize="16" Foreground="#FFFFFFFF" />
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

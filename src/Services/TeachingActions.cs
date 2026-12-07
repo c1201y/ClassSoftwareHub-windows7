@@ -57,6 +57,7 @@ public static class TeachingActions
                 // ⚠️ 屏幕键盘用的是**系统自带**的 osk.exe，不是本程序画的虚拟键盘
                 //    （本程序自己的虚拟键盘走 "keyboard" 分支，两者是不同东西）。
                 case "explorer": OpenExplorer(); break;
+                case "restart-explorer": return PrepareRestartExplorer();
                 case "run": OpenRunDialog(); break;
                 case "keyboard": Views.VirtualKeyboardWindow.Toggle(); break;
             case "osk": OpenOnScreenKeyboard(); break;
@@ -118,7 +119,19 @@ public static class TeachingActions
     /// （比如截屏启动失败 `return "截屏启动失败，看日志"`），那种没什么可确认的。
     /// 以后再加"要先问一句"的动作，记得往这里补 id。
     /// </summary>
-    public static bool AsksFirst(string id) => id is "closeall" or "logout" or "shutdown";
+    public static bool AsksFirst(string id) => id is "closeall" or "logout" or "shutdown" or "restart-explorer";
+
+    /// <summary>
+    /// 二次确认里那颗红色按钮的文字。默认「确定关闭」，重启类动作用自己的词，
+    /// 免得点下去是重启、按钮却写「关闭」（2026-12-06 自上游 dv1.2.3-insider1.5 移植）。
+    /// </summary>
+    public static string ConfirmLabel(string id) => id switch
+    {
+        "restart-explorer" => "确定重启",
+        "logout" => "确定注销",
+        "shutdown" => "确定关机",
+        _ => "确定关闭",
+    };
 
     /// <summary>
     /// 焦点观察器（保留）：只在"确实是个能用的应用窗口"时才记一下。
@@ -448,6 +461,92 @@ public static class TeachingActions
     private static string? PrepareLogout() =>
         "注销当前用户\n所有程序都会被关掉，没有保存的内容会丢失";
 
+    /// <summary>
+    /// 重启文件资源管理器（2026-12-06 自上游 dv1.2.3-insider1.5 移植）。
+    ///
+    /// <para>
+    /// 第一步：只出确认文案，不动进程。这个动作会让桌面与任务栏闪一下、已打开的文件管理器
+    /// 窗口全部关闭，挨着「文件资源管理器」摆着很容易误触，所以必须走二次确认
+    /// （见 <see cref="AsksFirst"/> + 侧边栏的确认浮层）。真正的结束进程在
+    /// <see cref="ExecuteRestartExplorer"/>，用户点「确定重启」后才跑。
+    /// </para>
+    /// </summary>
+    private static string? PrepareRestartExplorer()
+        => "确认重启文件资源管理器？\n桌面与任务栏会闪一下，已打开的文件管理器窗口会全部关闭";
+
+    /// <summary>
+    /// 重启文件资源管理器的实际执行。
+    ///
+    /// <para>
+    /// 资源管理器卡死时（点了没反应、窗口空白、任务栏不刷新），结束 <c>explorer.exe</c>。
+    /// Windows 在 <c>AutoRestartShell=1</c>（默认值）下会自行拉起 shell，但这项被优化软件关掉、
+    /// 或结束得刚好处在异常态时不会。所以这里杀完等一会儿再查一次：还在就什么都不做，
+    /// 没了才补拉一个 —— 直接杀完就拉，会和系统自愈抢，起出两个 shell。
+    /// </para>
+    /// <para>
+    /// ⚠️ 用 <c>Process.Kill</c> 而不是 <c>taskkill /f</c>：后者要拉起一个子进程，
+    /// 教室机装了行为管控的环境里容易被拦；直接 Kill 进程对象没有这个问题。
+    /// </para>
+    /// </summary>
+    private static string? ExecuteRestartExplorer()
+    {
+        try
+        {
+            var killed = 0;
+            foreach (var p in Process.GetProcessesByName("explorer"))
+            {
+                try { p.Kill(); killed++; }
+                catch (Exception ex) { Log($"结束 explorer({p.Id}) 失败: {ex.Message}"); }
+                finally { p.Dispose(); }
+            }
+
+            if (killed == 0)
+            {
+                Log("重启资源管理器：没有找到 explorer 进程，改为直接调起");
+                return OpenExplorer();
+            }
+
+            Log($"重启资源管理器：已结束 {killed} 个进程");
+
+            // 等系统自愈；1.2 秒后还没起来就补拉一个。用调度器排队，不阻塞界面。
+            // ⚠️ Win7 移植：上游用 WinUI 的 DispatcherQueueTimer，这里改 Avalonia 的
+            //    DispatcherTimer（与「运行对话框」同一套路）。
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            timer.Tick += (_, _) =>
+            {
+                try
+                {
+                    timer.Stop();
+                    if (Process.GetProcessesByName("explorer").Length > 0) return;
+
+                    Log("重启资源管理器：系统没有自动拉起，补拉一个");
+                    var exe = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    if (File.Exists(exe))
+                    {
+                        _ = Process.Start(new ProcessStartInfo(exe)
+                        {
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log("补拉资源管理器失败: " + ex.Message);
+                }
+            };
+            timer.Start();
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log("重启资源管理器失败: " + ex.Message, Core.LogLevel.Warning);
+            return "重启文件资源管理器失败，详见日志";
+        }
+    }
+
     /// <summary>真注销：<c>ExitWindowsEx(EWX_LOGOFF)</c>。⚠️ 调它得先拿到 SeShutdownPrivilege 特权。</summary>
     private static string? ExecuteLogout()
     {
@@ -652,6 +751,7 @@ public static class TeachingActions
                 "closeall" => ExecuteCloseAll(),
                 "logout" => ExecuteLogout(),
                 "shutdown" => ExecuteShutdown(),
+                "restart-explorer" => ExecuteRestartExplorer(),
                 _ => null,
             };
         }

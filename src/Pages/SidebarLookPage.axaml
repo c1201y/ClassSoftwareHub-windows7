@@ -29,6 +29,23 @@
                                           IsCheckedChanged="PaletteTopSwitch_Toggled" />
                         </views:SettingsCard>
 
+                        <!-- 2026-12-06（上游 dv1.2.3-insider1.5 移植）：Windows 会把置顶窗口挤下去
+                             （别的程序抢顶层、全屏程序、shell 重启），这里按四档监听时机把置顶窗口
+                             重新拉回最前。默认「窗口层级变化时」。 -->
+                        <views:SettingsCard Header="置顶守卫"
+                                               Description="置顶的窗口被其他窗口压下去时自动拉回最前。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE840;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="GuardModeCombo" MinWidth="170"
+                                      SelectionChanged="GuardModeCombo_SelectionChanged">
+                                <ComboBoxItem Content="不启用" Tag="off" />
+                                <ComboBoxItem Content="窗口层级变化时" Tag="zorder" />
+                                <ComboBoxItem Content="前台窗口变化时" Tag="foreground" />
+                                <ComboBoxItem Content="每 1000 毫秒" Tag="timer" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
                         <views:SettingsCard Header="屏幕边缘侧边栏"
                                                Description="在屏幕边缘常驻一条工具栏，可放置常用工具与内置功能。">
                             <views:SettingsCard.HeaderIcon>

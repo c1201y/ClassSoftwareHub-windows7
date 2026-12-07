@@ -849,6 +849,9 @@ public partial class App : Application
                 // 停止卡死看门狗：Dispatcher 关掉之后再 Post 只会一直抛异常空转，
                 // 而且退出阶段本来就有正常等待（关窗、释放 WebView2），不该报成卡死。
                 try { Platform.HangWatchdog.Stop(); } catch { }
+
+                // 停止置顶守卫：摘掉 WinEvent 钩子与定时器，别让退出阶段还在改窗口层级。
+                try { Services.TopmostGuard.Stop(); } catch { }
             };
 
             // 侧边栏「未钉住时点别处收起」的触摸路径：触摸走 WM_POINTER，不会置 VK_LBUTTON，
@@ -862,6 +865,39 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Core.AppLog.Catch("sidebar", "注册窗口鼠标按下钩子", ex, Core.LogLevel.Debug);
+            }
+
+            // 置顶守卫（2026-12-06 上游 dv1.2.3-insider1.5 移植）：
+            // 启动时按设置上电；每扇侧边栏窗口打开就登记、关闭就摘掉。
+            // 上游把 Track/Untrack 挂在 ToolSidebarWindow 构造里；本仓库该文件不归本次改动碰，
+            // 这里走与上面 TrackWindowForOutsideClick 相同的类处理器路子等价接线。
+            // 主窗口不登记：本仓库主窗口固定不置顶（2026-12-05），与上游「守卫只管侧边栏」一致。
+            try
+            {
+                Services.TopmostGuard.Apply(Settings.Current.TopmostGuardMode);
+
+                Window.WindowOpenedEvent.AddClassHandler<Views.ToolSidebarWindow>(
+                    (w, _) =>
+                    {
+                        try
+                        {
+                            var hwnd = Platform.Backdrop.TryGetHwnd(w);
+                            if (hwnd != IntPtr.Zero) Services.TopmostGuard.Track(hwnd);
+                        }
+                        catch (Exception ex)
+                        {
+                            Core.AppLog.Catch("topmost-guard", "登记侧边栏窗口", ex, Core.LogLevel.Debug);
+                        }
+                    });
+                Window.WindowOpenedEvent.AddClassHandler<Views.ToolSidebarWindow>(
+                    (w, _) => w.Closed += (_, _) =>
+                    {
+                        try { Services.TopmostGuard.Untrack(Platform.Backdrop.TryGetHwnd(w)); } catch { }
+                    });
+            }
+            catch (Exception ex)
+            {
+                Core.AppLog.Catch("topmost-guard", "初始化置顶守卫", ex, Core.LogLevel.Debug);
             }
 
             // 本次启动是不是"故意不露脸"（开机最小化 / 只开工具浮窗）。放这么前是因为它同时决定

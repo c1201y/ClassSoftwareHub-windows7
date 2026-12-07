@@ -754,69 +754,101 @@ public sealed partial class PickNumberToolPage : PageBase
         var size = PoolSize;
         if (size <= 1) { Toast.Text = "请先填写有效的号码范围"; return; }
 
-        var buckets = Math.Min(10, size);
-        var counts = new int[buckets];
+        // 2026-12-06（自上游 dv1.2.3-insider1.5 移植）：不再分 10 格。号码数不能被 10 整除时
+        // （1-57 → 每格 5 或 6 个号），各格期望值天生不等，柱高看着就"有偏差"，
+        // 而那是分组造成的、不是抽号造成的。改成逐号码统计：每个号一根柱，
+        // 期望值统一 FairTotal / size，偏差才是真偏差。
+        var counts = new int[size];
         for (var i = 0; i < FairTotal; i++)
+            counts[RandInt(size)]++;
+
+        var expect = FairTotal / (double)size;
+
+        var chi = 0.0;
+        var maxDev = 0.0;
+        for (var i = 0; i < size; i++)
         {
-            var v = Lo + RandInt(size);
-            var bi = Math.Min(buckets - 1, (int)Math.Floor((v - Lo) / (double)size * buckets));
-            counts[bi]++;
+            chi += Math.Pow(counts[i] - expect, 2) / expect;
+            maxDev = Math.Max(maxDev, Math.Abs(counts[i] - expect) / expect);
         }
 
-        var expect = FairTotal / (double)buckets;
-        double chi = 0;
-        foreach (var c in counts) chi += Math.Pow(c - expect, 2) / expect;
-        var max = counts.Max();
+        var maxCount = counts.Max();
+        var minCount = counts.Min();
+        var normal = chi < ChiCritical(size - 1);
 
-        // 图是每次现搭的：桶数跟着号码范围走，没法预先钉在 XAML 上
+        // 柱高按「最高柱 = 78」归一，理论均值画一条横线做参照 —— 用户一眼就能看出各柱是否贴着它。
+        var scale = 78.0 / Math.Max(1, maxCount);
+
+        // 图是每次现搭的：柱数跟着号码范围走，没法预先钉在 XAML 上
         var chart = new Grid { VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
-        for (var i = 0; i < buckets; i++)
+        for (var i = 0; i < size; i++)
             chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        for (var i = 0; i < buckets; i++)
+        for (var i = 0; i < size; i++)
         {
-            var start = Lo + (int)Math.Round((double)i * size / buckets);
-            var end = Lo + (int)Math.Round((double)(i + 1) * size / buckets) - 1;
-            var label = start == end ? start.ToString() : $"{start}-{end}";
-            var pct = max > 0 ? counts[i] / (double)max : 0;
-
-            var col = new StackPanel { Spacing = 4, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
-            col.Children.Add(new Rectangle
+            var bar = new Rectangle
             {
-                Height = Math.Max(2, pct * 78),
-                RadiusX = 3,
-                RadiusY = 3,
+                Height = Math.Max(2, counts[i] * scale),
+                RadiusX = 2,
+                RadiusY = 2,
+                Margin = new Thickness(0.5, 0, 0.5, 0),
                 Fill = AccentBrush(),
-            });
-            col.Children.Add(new TextBlock
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+            };
+            ToolTip.SetTip(bar, $"{Lo + i} 号：{counts[i]} 次（理论 {expect:0}）");
+            Grid.SetColumn(bar, i);
+            chart.Children.Add(bar);
+        }
+
+        // 理论均值参照线：贴在柱状区里，1px 细条，不抢柱子。
+        var meanLine = new Rectangle
+        {
+            Height = 1,
+            Margin = new Thickness(0, 0, 0, expect * scale),
+            Fill = Res("TextFillColorSecondaryBrush"),
+            Opacity = 0.55,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+        };
+        Grid.SetColumnSpan(meanLine, Math.Max(1, size));
+        chart.Children.Add(meanLine);
+
+        // 号码标签：57 根柱放不下 57 个标签，只标首尾与四分之一、中点几处，其余靠悬停提示。
+        var labels = new Grid();
+        for (var i = 0; i < size; i++)
+            labels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        foreach (var index in LabelIndexes(size))
+        {
+            var label = new TextBlock
             {
-                Text = label,
+                Text = (Lo + index).ToString(),
                 FontSize = 10,
                 Opacity = 0.6,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-            ToolTip.SetTip(col, $"{label}：{counts[i]} 次");
-            Grid.SetColumn(col, i);
-            chart.Children.Add(col);
+            };
+            Grid.SetColumn(label, index);
+            labels.Children.Add(label);
         }
 
-        var normal = chi < 27.9;
+        var chartHost = new StackPanel { Spacing = 2, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
+        chartHost.Children.Add(chart);
+        chartHost.Children.Add(labels);
+
         var note = new TextBlock
         {
-            Text = $"实抽 {FairTotal:N0} 次，分成 {buckets} 格，每格理论约 {Math.Round(expect)} 次；" +
-                   $"实际 {counts.Min()} ~ {counts.Max()} 次（卡方 {chi:0.0}，" +
-                   (normal ? "分布正常" : "本次分布略有偏差，可再次抽取") + "）",
+            Text = $"实抽 {FairTotal:N0} 次，共 {size} 个号，每号理论 {expect:0} 次；" +
+                   $"实际最少 {minCount} 次、最多 {maxCount} 次，最大偏差 {maxDev * 100:0.0}%。" +
+                   (normal ? "分布正常。" : "本次分布略有偏差，可再次抽取。"),
             FontSize = 12.5,
             Opacity = 0.75,
-            MaxWidth = 420,
+            MaxWidth = 460,
             TextWrapping = TextWrapping.Wrap,
         };
 
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(new TextBlock
         {
-            Text = "在本机实抽 2 万次，检验号码分布是否均匀。",
+            Text = "在本机实抽 2 万次，逐个号码检验分布是否均匀。",
             FontSize = 12,
             Opacity = 0.65,
             TextWrapping = TextWrapping.Wrap,
@@ -825,14 +857,26 @@ public sealed partial class PickNumberToolPage : PageBase
         {
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 8, 10, 4),
-            Height = 124,
+            Height = 142,
+            Width = 460,
             Background = Res("ControlFillColorDefaultBrush"),
-            Child = chart,
+            Child = chartHost,
         });
         panel.Children.Add(note);
 
         // 原版 MenuFlyout 家族的 Flyout → Avalonia 同名 Flyout（Placement: Top 同语义）
         new Flyout { Content = panel, Placement = PlacementMode.Top }.ShowAt(FairLink);
+    }
+
+    /// <summary>
+    /// 逐号码直方图上要标数字的位置：首、尾、中点，以及两个四分之一处。
+    /// 57 根柱时只这 5 个标签不会重叠；号码少（≤ 12）时干脆全标。
+    /// </summary>
+    private static IEnumerable<int> LabelIndexes(int size)
+    {
+        if (size <= 12) return Enumerable.Range(0, size);
+
+        return new[] { 0, size / 4, size / 2, size * 3 / 4, size - 1 }.Distinct();
     }
 
     // ══════════ 随机分组 ══════════
@@ -1148,6 +1192,24 @@ public sealed partial class PickNumberToolPage : PageBase
     private TopLevel? GetTopLevel() => TopLevel.GetTopLevel(this);
 
     private Brush AccentBrush() => Services.ThemeBrush.Get(this, "AccentFillColorDefaultBrush");
+
+    /// <summary>
+    /// 卡方 0.001 显著性的临界值（自由度 = 号码数 - 1）。
+    ///
+    /// <para>
+    /// 用 Wilson–Hilferty 近似：χ²(p, df) ≈ df · (1 − 2/(9df) + zₚ·√(2/(9df)))³，
+    /// 0.001 上分位 z = 3.0902。原先写死一个 27.9（那是 df=9 才成立的数），
+    /// 改成逐号码后 df 会到 56 甚至更大，所以换成通用公式（2026-12-06 自上游移植）。
+    /// </para>
+    /// </summary>
+    private static double ChiCritical(int df)
+    {
+        if (df <= 0) return double.PositiveInfinity;
+
+        const double z = 3.0902;                 // 标准正态 0.999 分位
+        var term = 1.0 - 2.0 / (9.0 * df) + z * Math.Sqrt(2.0 / (9.0 * df));
+        return df * Math.Pow(term, 3);
+    }
 
     private void ShowError(string message)
     {

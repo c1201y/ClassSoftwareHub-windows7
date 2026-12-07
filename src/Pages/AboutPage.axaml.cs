@@ -80,6 +80,14 @@ public sealed partial class AboutPage : PageBase
     private void OpenSponsor_Click(object? sender, RoutedEventArgs e)
         => OpenUrl("https://ifdian.net/a/TinyNickCSHub");
 
+    // 官网与文档站（2026-12-06 自上游 dv1.2.3-insider1.5 移植）。固定地址，不走 QuickLinks ——
+    // 上游理由：那五颗是快捷入口，多塞两项会挤成一排；本地同理，链接卡只放最常用的几颗。
+    private void OpenOfficialSite_Click(object? sender, RoutedEventArgs e)
+        => OpenUrl("https://tiny-nick.github.io/ClassSoftwareHub-OfficialWebsite-Preview/#/");
+
+    private void OpenDocsSite_Click(object? sender, RoutedEventArgs e)
+        => OpenUrl("https://docs.classsoftwarehub.cn/");
+
     /// <summary>
     /// 星海入口（自上游 dv1.2.3-insider1.1 移植）。
     /// 上游先弹一个说明再打开星空窗；这里用 ContentDialog 保持同一节奏，

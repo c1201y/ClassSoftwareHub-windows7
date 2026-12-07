@@ -22,7 +22,31 @@
 
 ; ⚠️ 唯一的版本号来源，必须和 Core/ShellConfig.cs 的 ShellVersion 一字不差（写在这里时**不带** dv 前缀）
 #ifndef DesktopVersion
-  #define DesktopVersion "1.2.2"
+  #define DesktopVersion "1.2.3"
+#endif
+
+; ── 双轨打包（自上游 insider1.5 移植，2026-12-07）──────────────────────
+; 同一个版本可出两份安装包：
+;   · 含运行时（默认）  —— 自包含 .NET 6 桌面运行时，新机器直接能跑，体积大
+;   · 不含运行时（slim）—— 依赖机器上已装的 .NET 6 桌面运行时，
+;                          给老用户升级用，体积小得多
+; 用法：
+;   ISCC installer\ClassSoftwareHub-Win7.iss
+;   ISCC installer\ClassSoftwareHub-Win7.iss /DPayloadDir=..\dist\win7\app-slim /DSlim=1
+; 产物名按 OutputSuffix 区分；更新器按文件名里的 -slim 识别（SlimPackageGate / IsSlim）。
+#ifndef PayloadDir
+   #ifdef Slim
+      #define PayloadDir "..\dist\win7\app-slim"
+   #else
+      #define PayloadDir "..\dist\win7\app"
+   #endif
+#endif
+#ifndef OutputSuffix
+   #ifdef Slim
+      #define OutputSuffix "-slim"
+   #else
+      #define OutputSuffix ""
+   #endif
 #endif
 
 #define AppName "ClassSoftwareHub"
@@ -53,7 +77,7 @@ DisableDirPage=no
 AllowNoIcons=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist\installer
-OutputBaseFilename=ClassSoftwareHub-Setup-win7-dv{#DesktopVersion}
+OutputBaseFilename=ClassSoftwareHub-Setup-win7-dv{#DesktopVersion}{#OutputSuffix}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -93,7 +117,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; ── 两层结构：根目录只有启动器，应用本体在 app\ 下（与便携版一致）──
 Source: "..\dist\win7\ClassSoftwareHub.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\win7\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 ; 快捷方式指向**启动器**：路径永远不变，以后更新只换 app\ 子目录
@@ -284,6 +308,43 @@ begin
     RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\' + WebView2Client, 'pv', Ver);
 end;
 
+/// <summary>
+/// 机器上有没有 .NET 6 桌面运行时（自上游 insider1.5 移植，2026-12-07，瘦包用）。
+/// 上游查的是 .NET 10；本版是 .NET 6，运行时目录同名规则一致：
+///   · 机器级 {sd}\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App\6.x
+///   · 用户级 %LOCALAPPDATA%\Microsoft\dotnet\shared\...
+/// ⚠️ 不查注册表：.NET 5+ 的 sharedfx 在部分机器上根本不写 SSE 键（上游实测），查键会误判。
+/// </summary>
+function HasDotNet6Desktop(): Boolean;
+var
+  Roots: array[0..1] of String;
+  I: Integer;
+  FindRec: TFindRec;
+begin
+  Result := False;
+
+  Roots[0] := ExpandConstant('{sd}\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App');
+  Roots[1] := ExpandConstant('{localappdata}\Microsoft\dotnet\shared\Microsoft.WindowsDesktop.App');
+
+  for I := 0 to 1 do
+  begin
+    if FindFirst(Roots[I] + '\6.*', FindRec) then
+    begin
+      try
+        repeat
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          begin
+            Result := True;
+            Exit;
+          end;
+        until not FindNext(FindRec);
+      finally
+        FindClose(FindRec);
+      end;
+    end;
+  end;
+end;
+
 function OpenUrl(const Url: String): Boolean;
 var
   Err: Integer;
@@ -313,6 +374,25 @@ begin
     Result := False;
     Exit;
   end;
+
+  // ── 1.5 瘦包前置检查（自上游 insider1.5 移植，2026-12-07）────────
+  // 不含运行时的包要靠机器上已有的 .NET 6 桌面运行时；没有就跑不起来，
+  // 与其装完弹一个 .NET 的报错，不如在这里说清楚并给出完整包的入口。
+  #ifdef Slim
+  if not HasDotNet6Desktop() then
+  begin
+    Choice := MsgBox(
+      '这个安装包不含运行库，需要机器上已装 .NET 6 桌面运行时。' + #13#10 +
+      '当前没有检测到它。' + #13#10 + #13#10 +
+      '可以改用「含运行时」的完整安装包（体积更大，装完即可使用）。' + #13#10 + #13#10 +
+      '现在打开下载页？',
+      mbCriticalError, MB_YESNO);
+    if Choice = IDYES then
+      OpenUrl(WebUrl);
+    Result := False;
+    Exit;
+  end;
+  #endif
 
   // ── 2. WebView2 运行时（可选组件，只提示不自动装）────────────────
   if not HasWebView2() then

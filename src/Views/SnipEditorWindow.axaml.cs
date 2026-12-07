@@ -55,6 +55,7 @@ public sealed partial class SnipEditorWindow : Window
         Rect,
         Ellipse,
         Text,
+        Number,          // 序号（上游 2026-12-06 新增）：单击落一个数字，自动递增
         Mosaic,
     }
 
@@ -76,6 +77,12 @@ public sealed partial class SnipEditorWindow : Window
     private readonly List<Color> _palette = new();
     private double _thickness = 6;                       // DIP
     private int _thicknessStep = 1;                      // 0=细 1=中 2=粗
+
+    /// <summary>序号工具的下一个编号（上游 2026-12-06）。撤销后会按剩下的最大号重算。</summary>
+    private int _numberNext = 1;
+
+    /// <summary>常驻一句话提示（长截屏用，上游 2026-12-06）：不被「已自动保存」顶掉，留 7 秒自己消失。</summary>
+    private string _stickyNote = "";
 
     private readonly List<Control> _items = new();
     private readonly List<Control> _redo = new();
@@ -111,12 +118,18 @@ public sealed partial class SnipEditorWindow : Window
     }
 
     /// <summary>截完一块 → 打开编辑窗（必须在 UI 线程调用）。</summary>
-    public static SnipEditorWindow? Open(ScreenFrame frame, int cropX, int cropY, int cropW, int cropH)
+    /// <param name="note">
+    /// 打开后显示在状态栏的一句话（长截屏的"拼了几屏"就写这儿，上游 2026-12-06）。
+    /// 留空就是不提示，跟原来一样。
+    /// </param>
+    public static SnipEditorWindow? Open(ScreenFrame frame, int cropX, int cropY, int cropW, int cropH,
+                                         string? note = null)
     {
         try
         {
             var w = new SnipEditorWindow();
             w.Setup(frame, cropX, cropY, cropW, cropH);
+            if (!string.IsNullOrWhiteSpace(note)) w.ShowNote(note);
             w.Show();                                     // Avalonia：先 Show 才拿得到 HWND / 真实缩放
             w.PostShow();
             _ = w.AutoSaveAsync();                        // 自动存一份原图（设置里能关/能换目录）
@@ -128,6 +141,42 @@ public sealed partial class SnipEditorWindow : Window
             Core.AppLog.Exception("snip", ex, $"打开编辑窗｜区域={cropW}x{cropH}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// 常驻一句话提示（长截屏用，上游 2026-12-06）。
+    ///
+    /// <para>
+    /// 和普通 <see cref="Status"/> 的区别：这个**不被自动保存那条消息顶掉**，
+    /// 留 7 秒再自己消失 —— 长截屏的"拼了几屏 / 到没到上限"比"已自动保存"重要。
+    /// </para>
+    /// </summary>
+    private void ShowNote(string text)
+    {
+        try
+        {
+            _stickyNote = text;
+            StatusText.Text = text;
+            ToolTip.SetTip(StatusText, text);
+            _statusTimer?.Stop();
+            if (_statusTimer is not null)
+            {
+                _statusTimer.Interval = TimeSpan.FromSeconds(7);
+                _statusTimer.Tick += StickyNoteTick;
+                _statusTimer.Start();
+            }
+        }
+        catch { }
+    }
+
+    private void StickyNoteTick(object? sender, EventArgs e)
+    {
+        try
+        {
+            _stickyNote = "";
+            if (_statusTimer is not null) _statusTimer.Tick -= StickyNoteTick;
+        }
+        catch { }
     }
 
     /// <summary>
@@ -200,7 +249,16 @@ public sealed partial class SnipEditorWindow : Window
         SelectTool(Tool.Pen);
 
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-        _statusTimer.Tick += (_, _) => { try { StatusText.Text = ""; } catch { } };
+        _statusTimer.Tick += (_, _) =>
+        {
+            try
+            {
+                // 长截屏的说明优先：别让"已自动保存"把它顶掉（上游 2026-12-06）
+                if (!string.IsNullOrEmpty(_stickyNote)) return;
+                StatusText.Text = "";
+            }
+            catch { }
+        };
 
         _ = LoadAsync();
     }
@@ -365,6 +423,7 @@ public sealed partial class SnipEditorWindow : Window
             "rect" => Tool.Rect,
             "ellipse" => Tool.Ellipse,
             "text" => Tool.Text,
+            "number" => Tool.Number,
             "mosaic" => Tool.Mosaic,
             _ => Tool.Pen,
         });
@@ -379,7 +438,8 @@ public sealed partial class SnipEditorWindow : Window
         foreach (var (btn, own) in new (Button, Tool)[]
         {
             (BtPen, Tool.Pen), (BtMarker, Tool.Marker), (BtArrow, Tool.Arrow),
-            (BtRect, Tool.Rect), (BtEllipse, Tool.Ellipse), (BtText, Tool.Text), (BtMosaic, Tool.Mosaic),
+            (BtRect, Tool.Rect), (BtEllipse, Tool.Ellipse), (BtText, Tool.Text),
+            (BtNumber, Tool.Number), (BtMosaic, Tool.Mosaic),
         })
         {
             var on = own == t;
@@ -387,6 +447,15 @@ public sealed partial class SnipEditorWindow : Window
             btn.BorderBrush = new SolidColorBrush(on ? Color.FromArgb(255, 0, 120, 212) : Color.FromArgb(0, 0, 0, 0));
             btn.BorderThickness = new Thickness(1);
         }
+
+        try
+        {
+            // 工具条上那颗小色块随时显示当前颜色，不用打开面板也知道用的哪支（上游 2026-12-06）
+            ColorDot.Background = new SolidColorBrush(_color);
+            NumberBadge.BorderBrush = new SolidColorBrush(_color);
+            NumberBadgeText.Foreground = new SolidColorBrush(_color);
+        }
+        catch { }
     }
 
     private void BuildPalette()
@@ -400,21 +469,34 @@ public sealed partial class SnipEditorWindow : Window
         _palette.Add(Color.FromArgb(255, 255, 255, 255));  // 白
         _palette.Add(Color.FromArgb(255, 0, 0, 0));        // 黑
 
-        foreach (var c in _palette)
+        // 上游 2026-12-06：色块从 22 放大到 34 —— 塞进弹出面板后空间够，手指也按得准；
+        // 面板换成 4 列网格（上游 WinUI 的 Grid.SetColumn/SetRow 布局）。
+        // ⚠️ Avalonia 的 Grid 没有 RowSpacing/ColumnSpacing（WinUI 才有），间距由色块 Margin 顶上。
+        ColorStrip.Children.Clear();
+        for (var i = 0; i < _palette.Count; i++)
         {
+            var c = _palette[i];
             var swatch = new Border
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(4),
+                Width = 34,
+                Height = 34,
+                Margin = new Thickness(3),
+                CornerRadius = new CornerRadius(6),
                 Background = new SolidColorBrush(c),
                 BorderThickness = new Thickness(2),
                 BorderBrush = new SolidColorBrush(SwatchLine()),
                 Tag = c,
             };
+            Grid.SetColumn(swatch, i % 4);
+            Grid.SetRow(swatch, i / 4);
             swatch.Tapped += (s, _) =>
             {
-                if (s is Border sb && sb.Tag is Color cc) { _color = cc; PaintPalette(); }
+                if (s is Border sb && sb.Tag is Color cc)
+                {
+                    _color = cc;
+                    PaintPalette();
+                    try { BtColor.Flyout?.Hide(); } catch { }
+                }
             };
             ColorStrip.Children.Add(swatch);
         }
@@ -460,6 +542,14 @@ public sealed partial class SnipEditorWindow : Window
         if (_tool == Tool.Text)
         {
             _ = PromptTextAsync(pt);
+            return;
+        }
+
+        // 序号：单击就落一个数字，不进入拖拽（上游 2026-12-06）。触屏点一下也成立。
+        if (_tool == Tool.Number)
+        {
+            AddNumberBadge(pt);
+            e.Handled = true;
             return;
         }
 
@@ -690,6 +780,56 @@ public sealed partial class SnipEditorWindow : Window
         Commit(group);
     }
 
+    /// <summary>
+    /// 序号工具：落一个带数字的圆点，编号自动递增（上游 2026-12-06）。
+    /// 讲题时最常用的就是"第一步圈这里、第二步圈那里"，比自己写 1、2、3 快。
+    /// ⚠️ 序号存在元素的 <c>Tag</c> 上，撤销之后要重算下一个号，否则会出现 1、2、4 这种断号。
+    /// </summary>
+    private void AddNumberBadge(Point at)
+    {
+        const double diameter = 26;
+        var badge = new Border
+        {
+            Width = diameter,
+            Height = diameter,
+            CornerRadius = new CornerRadius(diameter / 2),
+            Background = new SolidColorBrush(_color),
+            BorderThickness = new Thickness(1.5),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)),
+            Tag = _numberNext,
+            Child = new TextBlock
+            {
+                Text = _numberNext.ToString(),
+                Foreground = new SolidColorBrush(Luminance(_color) > 0.6 ? Colors.Black : Colors.White),
+                FontSize = 14,
+                FontWeight = FontWeight.SemiBold,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            },
+        };
+
+        Canvas.SetLeft(badge, Math.Clamp(at.X - diameter / 2, 0, Math.Max(0, _dipW - diameter)));
+        Canvas.SetTop(badge, Math.Clamp(at.Y - diameter / 2, 0, Math.Max(0, _dipH - diameter)));
+        InkLayer.Children.Add(badge);
+        Commit(badge);
+
+        _numberNext++;
+    }
+
+    /// <summary>选中色的亮度（0–1），决定序号里的数字用黑还是白 —— 黄色底上白字看不清。</summary>
+    private static double Luminance(Color c)
+        => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+
+    /// <summary>撤销 / 清除之后重算下一个编号，避免 1、2、4 断号（上游 2026-12-06）。</summary>
+    private void RecountNumbers()
+    {
+        var max = 0;
+        foreach (var el in _items)
+            if (el is Border { Tag: int n }) max = Math.Max(max, n);
+
+        _numberNext = max + 1;
+    }
+
     private async Task PromptTextAsync(Point at)
     {
         _textPending = true;
@@ -740,6 +880,7 @@ public sealed partial class SnipEditorWindow : Window
         _items.RemoveAt(_items.Count - 1);
         InkLayer.Children.Remove(last);
         _redo.Add(last);
+        RecountNumbers();
     }
 
     private void Redo_Click(object? sender, RoutedEventArgs e)
@@ -756,6 +897,7 @@ public sealed partial class SnipEditorWindow : Window
         InkLayer.Children.Clear();
         _items.Clear();
         _redo.Clear();
+        _numberNext = 1;
         Status("已清除所有标注");
     }
 

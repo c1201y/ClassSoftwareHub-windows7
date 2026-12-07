@@ -42,7 +42,7 @@
             </Button>
         </Grid>
 
-        <!-- 工具栏（窄了就横向滚，别把右边的动作按钮截断） -->
+        <!-- 工具栏（上游 2026-12-06 重排：颜色收成一颗按钮 + 弹出面板，色块放大到触屏按得住） -->
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
         <!-- 原 HorizontalScrollMode/VerticalScrollMode 为 WinUI 触摸属性，Avalonia 无此属性，Win7 无触摸场景直接删除 -->
         <StackPanel Orientation="Horizontal" Spacing="2" Margin="8,6">
@@ -51,7 +51,7 @@
                 <fa:FontIcon Glyph="&#xED63;" FontSize="15" />
             </Button>
             <Button x:Name="BtMarker" Click="Tool_Click" Padding="9,7" Tag="marker"
-                    ToolTip.Tip="荧光笔">
+                    ToolTip.Tip="荧光笔（半透明，圈重点用）">
                 <fa:FontIcon Glyph="&#xED64;" FontSize="15" />
             </Button>
             <Button x:Name="BtArrow" Click="Tool_Click" Padding="9,7" Tag="arrow"
@@ -70,6 +70,15 @@
                     ToolTip.Tip="文字">
                 <fa:FontIcon Glyph="&#xE8D2;" FontSize="15" />
             </Button>
+            <!-- 序号（上游 2026-12-06 新增）：单击落一个数字，自动递增 -->
+            <Button x:Name="BtNumber" Click="Tool_Click" Padding="9,7" Tag="number"
+                    ToolTip.Tip="序号（单击落一个数字，自动递增）">
+                <Border x:Name="NumberBadge" Width="18" Height="18" CornerRadius="9" BorderThickness="1.5"
+                        BorderBrush="#FFE81123">
+                    <TextBlock x:Name="NumberBadgeText" Text="1" FontSize="11" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="#FFE81123" />
+                </Border>
+            </Button>
             <Button x:Name="BtMosaic" Click="Tool_Click" Padding="9,7" Tag="mosaic"
                     ToolTip.Tip="马赛克">
                 <fa:FontIcon Glyph="&#xECA5;" FontSize="15" />
@@ -77,8 +86,33 @@
 
             <Rectangle Width="1" Margin="6,6" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-            <StackPanel x:Name="ColorStrip" Orientation="Horizontal" Spacing="4"
-                        VerticalAlignment="Center" Margin="2,0" />
+            <!-- 颜色收成一颗按钮 + 弹出面板（上游 2026-12-06）：色块从 22 放大到 34，触屏按得住。
+                 ⚠️ Avalonia 的 Flyout 必须走属性元素 <Button.Flyout>（WinUI 允许直接当子元素）；
+                    Grid 没有 RowSpacing/ColumnSpacing（那是 WinUI 的），间距改由色块自带 Margin。 -->
+            <Button x:Name="BtColor" Padding="9,7"
+                    ToolTip.Tip="线条颜色">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border x:Name="ColorDot" Width="18" Height="18" CornerRadius="4"
+                            BorderThickness="1" BorderBrush="#40000000" />
+                    <fa:FontIcon Glyph="&#xE70D;" FontSize="9" />
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout>
+                        <Grid x:Name="ColorStrip">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                        </Grid>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
 
             <Button x:Name="BtThickness" Click="Thickness_Click" Padding="9,7"
                     ToolTip.Tip="线条粗细（每次单击切换一档）">

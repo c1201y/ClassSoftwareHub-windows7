@@ -70,6 +70,11 @@
                         <HyperlinkButton Content="项目仓库" Padding="6,0" Click="OpenRepo_Click" />
                         <HyperlinkButton Content="文档站点" Padding="6,0" Click="OpenSite_Click" />
                         <HyperlinkButton Content="赞助作者" Padding="6,0" Click="OpenSponsor_Click" />
+                        <!-- 2026-12-06（自上游 dv1.2.3-insider1.5 移植）加官网与文档站。
+                             ⚠️ 本地已有「文档站点」（ShellConfig.SiteUrl，即官网域名），上游的
+                             「官网」链接与其指向相近，按上游原样一并搬入，暂不合并。 -->
+                        <HyperlinkButton Content="官网" Padding="6,0" Click="OpenOfficialSite_Click" />
+                        <HyperlinkButton Content="文档站" Padding="6,0" Click="OpenDocsSite_Click" />
                     </StackPanel>
                 </views:SettingsCard>
 

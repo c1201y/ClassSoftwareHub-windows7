@@ -263,6 +263,14 @@
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
 
+                        <!-- Markdown 工具（Group=Classroom）：2026-12-07 补齐导航子项 ——
+                             此前只在侧边栏与搜索里有入口，导航栏没有，启动自检一直报「缺导航项=[markdown]」 -->
+                        <fa:NavigationViewItem Content="Markdown 工具" Tag="markdown">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE70F;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+
                         <!-- 虚拟键盘（实验性）：自绘键盘，要走触摸钩子/UIA 落点判定，因此归在实验性 -->
                         <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
                             <fa:NavigationViewItem.IconSource>

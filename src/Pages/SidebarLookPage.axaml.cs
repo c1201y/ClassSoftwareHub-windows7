@@ -71,6 +71,19 @@ public sealed partial class SidebarLookPage : PageBase
         ToolSidebarWindow.ApplyTopmostSetting();
     }
     /// <summary>
+    /// 置顶守卫的档位（2026-12-06 上游 dv1.2.3-insider1.5 移植）。四档存在设置里，
+    /// 切换后立即生效，不用重启。见 <see cref="TopmostGuard.Apply"/>。
+    /// </summary>
+    private void GuardModeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_toolSync) return;
+        if (GuardModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string mode) return;
+
+        App.Settings.Current.TopmostGuardMode = TopmostGuardModes.Normalize(mode);
+        App.Settings.Save();
+        TopmostGuard.Apply(App.Settings.Current.TopmostGuardMode);
+    }
+    /// <summary>
     /// 按钮文案在**建按钮时**就写进去了，所以这里只能重建侧边栏（ApplySetting）让新文案生效。
     /// </summary>
     private void LongLabelSwitch_Toggled(object? sender, RoutedEventArgs e)
@@ -476,6 +489,20 @@ public sealed partial class SidebarLookPage : PageBase
         try
         {
             if (PaletteTopSwitch is not null) PaletteTopSwitch.IsChecked = s.PaletteOnTop;
+
+            // 置顶守卫档位（2026-12-06 上游移植）：存档里认不出的值由 TopmostGuardModes.Normalize 兜底成「不启用」。
+            if (GuardModeCombo is not null)
+            {
+                var guardIndex = TopmostGuardModes.Normalize(s.TopmostGuardMode) switch
+                {
+                    TopmostGuardModes.ZOrder => 1,
+                    TopmostGuardModes.Foreground => 2,
+                    TopmostGuardModes.Timer => 3,
+                    _ => 0,
+                };
+                if (GuardModeCombo.SelectedIndex != guardIndex) GuardModeCombo.SelectedIndex = guardIndex;
+            }
+
             if (SidebarSwitch is not null) SidebarSwitch.IsChecked = s.SidebarEnabled;
             if (SidebarTopMostCombo is not null)
             {

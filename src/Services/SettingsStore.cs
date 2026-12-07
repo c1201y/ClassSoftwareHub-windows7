@@ -50,6 +50,13 @@ public sealed class AppSettings
     public string ExternalTheme { get; set; } = "system";
 
     public bool AlwaysOnTop { get; set; }
+
+    /// <summary>
+    /// 置顶守卫档位，取值见 <see cref="TopmostGuardModes"/>（2026-12-06 上游，Win7 版移植）。
+    /// 默认「窗口层级变化时」：既不会每秒打扰系统，也能在别的东西抢顶层后立刻拉回来。
+    /// </summary>
+    public string TopmostGuardMode { get; set; } = TopmostGuardModes.ZOrder;
+
     public bool AutoStart { get; set; }
     /// <summary>开机启动时直接最小化（只有 AutoStart = true 时才有意义）。</summary>
     public bool MinimizeOnStart { get; set; }
@@ -1140,6 +1147,31 @@ public sealed class SettingsStore
             }
 
             Current.SidebarModulesRevision = 8;
+            changed = true;
+        }
+
+        // ⚠️ rev9（自上游 insider1.5 rev19 对齐）：补入「重启资源管理器」侧边栏模块。
+        //    上游把新模块按 revision 补给老存档；本地照同一机制插在 explorer 之后
+        //    （上游 0f0f2d4 的对应段落）。已有该模块的不动，用户删了也尊重（revision 挡重跑）。
+        if (Current.SidebarModulesRevision < 9)
+        {
+            try
+            {
+                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+                if (!list.Contains("restart-explorer"))
+                {
+                    var at = list.FindIndex(id => id == "explorer");
+                    if (at < 0) list.Add("restart-explorer");
+                    else list.Insert(at + 1, "restart-explorer");
+                    Current.SidebarModuleIds = list.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"补侧边栏重启资源管理器模块失败: {ex.Message}");
+            }
+
+            Current.SidebarModulesRevision = 9;
             changed = true;
         }
 

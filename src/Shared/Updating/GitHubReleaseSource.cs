@@ -196,17 +196,20 @@ public sealed class GitHubReleaseSource : IUpdateSource
 
         // ⚠️ 先按当前进程架构匹配文件名：一个 Release 同时上传 x64/x86/arm64 时，
         //    按体积最大挑会下到装不上的那个。体积只作为同架构组内的次级判据。
+        //    组内再按 SlimRank 排：本机跑得了就优先瘦包（2026-12-06，双轨包）。
         var current = CurrentArch();
         var sameArch = pool
             .Where(a => ArchOf(a.Name) == current)
-            .OrderByDescending(a => a.Size)
+            .OrderBy(a => SlimRank(a.Name))
+            .ThenByDescending(a => a.Size)
             .ToList();
         if (sameArch.Count > 0) return sameArch;
 
         // 没有标明架构的单架构发布：优先于「明确是别的架构」的包
         var neutral = pool
             .Where(a => ArchOf(a.Name) == PkgArch.Unknown)
-            .OrderByDescending(a => a.Size)
+            .OrderBy(a => SlimRank(a.Name))
+            .ThenByDescending(a => a.Size)
             .ToList();
         if (neutral.Count > 0) return neutral;
 
@@ -236,6 +239,28 @@ public sealed class GitHubReleaseSource : IUpdateSource
         System.Runtime.InteropServices.Architecture.X86 => PkgArch.X86,
         _ => PkgArch.Unknown,
     };
+
+    /// <summary>
+    /// 是不是「不含运行时」的瘦包（2026-12-06，双轨包）。
+    ///
+    /// <para>
+    /// 同一个版本可能同时上传含运行时与不含运行时两份安装包。更新场景下**优先下瘦包**
+    /// —— 省一次几十 MB 的下载。但不能无脑优先：瘦包要求本机已经装好框架依赖运行时，
+    /// 缺了就成"更新完打不开"。所以这里还要过一道 <see cref="SlimPackageGate"/>，
+    /// 本机跑不了就不优先（排序自然回到完整包）。
+    /// </para>
+    /// <para>
+    /// Release 里只有完整包时（比如只发了一个包），排序同样自然回到完整包。
+    /// </para>
+    /// <para>认的是文件名里的 <c>-slim</c>；打包脚本按这个约定命名，两边必须一致。</para>
+    /// </summary>
+    private static int SlimRank(string name)
+    {
+        if (!name.Contains("-slim", StringComparison.OrdinalIgnoreCase)) return 1;
+
+        // 瘦包本身排前面；本机装不了就排后面（等于放弃它，选完整包）。
+        return SlimPackageGate.CanRunSlim() ? 0 : 2;
+    }
 
     /// <summary>找 MD5：同名的 &lt;安装包&gt;.md5，或常见的校验文件里的一行。</summary>
     private static string FindMd5(List<(string Name, Uri Url, long Size, string Sha256)> all, string installerName)

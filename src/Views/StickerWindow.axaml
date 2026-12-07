@@ -7,13 +7,21 @@
     <!--
       钉图（贴纸）：1:1 贴在屏幕上，拖边框缩放、拖身体挪位、滚轮缩放、双击/右键关掉。
       ⚠️ 底色必须给实色（深灰）：窗口边框被系统钳住最小尺寸时，Uniform 缩放会留出一点边，
-         不给底色就会露出窗口默认的**白底**——就是之前那个"莫名其妙的白边"。
+         不给底色就会露出窗口默认的**白底**。
+
+      ⚠️ 外面那圈描边（上游 2026-12-06 改）：常驻白边去掉了。
+         但全去掉又找不着贴图，所以改成**只在该出现的时候出现**：
+           · 刚贴上去，描边亮一下再淡出（告诉人"这儿贴了一张"）；
+           · 鼠标进来 / 手指按一下，描边才出现，离开就消失。
+         描边本身 2px 蓝色，够看清又不抢视线。
+
+      ⚠️ 移植说明：上游用 XAML Storyboard（DoubleAnimationUsingKeyFrames）做闪一下再淡出；
+         Avalonia 的样式动画要挂在样式选择器上、给命名元素起步动作很绕 ——
+         淡出改在代码里跑 DispatcherTimer（见 .cs 的 FlashEdge），XAML 里只留元素本身。
     -->
     <Grid x:Name="Root" Background="#FF1C1C1C">
         <Image x:Name="Shot" Stretch="Uniform" />
-        <Border x:Name="EdgeLine" BorderThickness="1" BorderBrush="#66FFFFFF"
-                IsHitTestVisible="False" Margin="0" />
-        <Border x:Name="HoverEdge" BorderThickness="3" BorderBrush="#884CC2FF"
-                IsHitTestVisible="False" IsVisible="False" />
+        <Border x:Name="EdgeLine" BorderThickness="2" BorderBrush="#FF4CC2FF"
+                Opacity="0" IsHitTestVisible="False" Margin="0" />
     </Grid>
 </Window>

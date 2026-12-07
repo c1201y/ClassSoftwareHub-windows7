@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -40,6 +41,12 @@ public sealed partial class StickerWindow : Window
 
     private int _pxW;
     private int _pxH;
+    private int _origW;                                // 原始像素尺寸，Ctrl+0 复原用（上游 2026-12-06）
+    private int _origH;
+
+    // 描边淡出计时器（上游用 XAML Storyboard，Avalonia 移植在代码里跑；必须存字段防 GC 收走）
+    private DispatcherTimer? _flashTimer;
+    private DateTime _flashStart;
 
     private enum Mode
     {
@@ -71,6 +78,13 @@ public sealed partial class StickerWindow : Window
         Title = "贴图";
         ShowActivated = false;                         // 显示这一下别抢前台
 
+        // 2026-12-06（上游）：原先只把边框颜色设成"无色"，窗口的 WS 框架还在，系统仍会画那一圈浅色边。
+        // 本仓库 KillSystemBorder 就是 DWMWA_BORDER_COLOR=NONE（Win7 上失败被吞，样式已由 SystemDecorations=None 去掉）。
+        Root.PointerEntered += (_, _) => ShowEdge(0.9);
+        Root.PointerExited += (_, _) => HideEdge();
+        Root.Tapped += (_, _) => FlashEdge();
+        Root.Loaded += (_, _) => FlashEdge();
+
         Root.PointerPressed += Root_PointerPressed;
         Root.PointerMoved += Root_PointerMoved;
         Root.PointerReleased += Root_PointerReleased;
@@ -84,10 +98,37 @@ public sealed partial class StickerWindow : Window
         // 双指捏合 = 缩放（Gestures 走 Tunnel 收；鼠标不存在 pinch，天然互不打架）
         Root.AddHandler(Gestures.PinchEvent, Root_Pinched, RoutingStrategies.Tunnel);
 
+        // Ctrl+0 复原到原始像素、Ctrl+1 切回不透明（上游 2026-12-06）。缩放全靠滚轮时，
+        // 放大到很糊之后想回到 1:1 得一下下滑很多次，给个一键。
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.Control) return;
+            switch (e.Key)
+            {
+                case Key.D0:
+                case Key.NumPad0:
+                    ResetToOriginal();
+                    e.Handled = true;
+                    break;
+                case Key.D1:
+                case Key.NumPad1:
+                    try { Opacity = 1.0; } catch { }
+                    e.Handled = true;
+                    break;
+            }
+        };
+
         // 摆到指定位置、按原始像素定尺寸（1:1）
         ApplyRect(screenX, screenY, _pxW, _pxH);
+        _origW = _pxW;
+        _origH = _pxH;
 
-        Closed += (_, _) => Keep.Remove(this);
+        Closed += (_, _) =>
+        {
+            Keep.Remove(this);
+            _flashTimer?.Stop();
+            _flashTimer = null;
+        };
     }
 
     /// <summary>钉一张图。<paramref name="bmp"/> 可以是 PNG 或 BMP 字节（<see cref="ScreenCapture.ToImageAsync"/> 会自己认）。</summary>
@@ -369,45 +410,165 @@ public sealed partial class StickerWindow : Window
         var delta = e.Delta.Y;
         if (delta == 0) return;
 
+        // Alt + 滚轮 = 调不透明度（上游 2026-12-06）：贴图常用来跟对面窗口对照，
+        // 半透明才看得见底下那层。步长 10%，范围 20%~100%。
+        // ⚠️ Avalonia 的 PointerWheelEventArgs 拿不到修饰键，直问键盘（GetAsyncKeyState，Win7 可用）。
+        if (KeyReallyDown(VkMenu))
+        {
+            var next = Math.Clamp(Opacity + (delta > 0 ? 0.1 : -0.1), 0.2, 1.0);
+            Opacity = next;
+            e.Handled = true;
+            return;
+        }
+
         var factor = delta > 0 ? 1.1 : 1.0 / 1.1;
         var w = _pxW * factor;
         var h = _pxH * factor;
         if (w < MinSide || h < MinSide || w > MaxSide || h > MaxSide) return;
 
+        // 以光标为锚点缩放（上游 2026-12-06）：原来固定从左上角放大，光标指着的那块会跑掉，
+        // 想放大看某个字得反复挪窗口。这里把左上角按比例往外推，让光标下的点在屏幕上不动。
+        var cursor = e.GetPosition(Root);                      // 窗口内 DIP
+        var scale = DpiScale();
+        var anchorX = cursor.X * scale;                        // 换算成窗口内物理像素
+        var anchorY = cursor.Y * scale;
+
         var r = CurrentRect();
-        ApplyRect(r.X, r.Y, (int)Math.Round(w), (int)Math.Round(h));
+        var ratioX = anchorX / _pxW;
+        var ratioY = anchorY / _pxH;
+        var newX = r.X + (int)Math.Round(anchorX - w * ratioX);
+        var newY = r.Y + (int)Math.Round(anchorY - h * ratioY);
+        ApplyRect(newX, newY, (int)Math.Round(w), (int)Math.Round(h));
         e.Handled = true;
     }
 
-    /// <summary>悬停在边上时把那一边亮一下（WinUI 不让外部改鼠标指针样式，只能给视觉反馈；Avalonia 同理沿用）。</summary>
+    private const int VkMenu = 0x12;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    private static bool KeyReallyDown(int vk)
+    {
+        try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+        catch { return false; }
+    }
+
+    /// <summary>复原到原始像素尺寸，左上角不动（Ctrl+0，上游 2026-12-06）。</summary>
+    private void ResetToOriginal()
+    {
+        var r = CurrentRect();
+        var x = r.X;
+        var y = r.Y;
+        // 尺寸变回原样时可能超出屏幕右/下边，往回收一点，别让窗口一半在屏幕外。
+        var (vx, vy, vw, vh) = ScreenCapture.VirtualScreen();
+        if (x + _origW > vx + vw) x = Math.Max(vx, vx + vw - _origW);
+        if (y + _origH > vy + vh) y = Math.Max(vy, vy + vh - _origH);
+        ApplyRect(x, y, _origW, _origH);
+    }
+
+    /// <summary>
+    /// 悬停在边上时把**鼠标指针**换成对应方向的双箭头（上游 2026-12-06）。
+    ///
+    /// <para>
+    /// 原来是在那一条边上盖一块 6px 的蓝色带子（本地上一版沿用）。贴图本身没有边框之后
+    /// 那条带子太抢眼，而且只在鼠标场景有用 —— 换成指针形状后，提示直接长在光标上，画面干净。
+    /// Avalonia 的 Cursor 是公开属性，直接换即可（上游要先子类化 ProtectedCursor）。
+    /// </para>
+    /// </summary>
     private void ShowHover(int zone)
     {
-        if (zone == 0 || _mode != Mode.None)
+        try
         {
-            HoverEdge.IsVisible = false;
-            return;
+            if (zone == 0 || _mode != Mode.None)
+            {
+                Root.Cursor = null;
+                return;
+            }
+
+            Root.Cursor = zone switch
+            {
+                1 or 2 => _cursorWE,
+                3 or 4 => _cursorNS,
+                5 or 8 => _cursorNWSE,
+                6 or 7 => _cursorNESW,
+                _ => null,
+            };
         }
+        catch { }
+    }
 
-        const double t = 6;
-        HoverEdge.Width = double.NaN;
-        HoverEdge.Height = double.NaN;
-        HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-        HoverEdge.Margin = new Thickness(0);
+    // ⚠️ Avalonia 的 StandardCursorType 没有 NWSE/NESW 两个对角形状（WinUI 有）：
+    //    对角缩放退回 SizeAll（四向箭头），方向提示略糙但语义不丢；水平/垂直两条有原生形状。
+    private static readonly Cursor? _cursorWE = MakeCursor(StandardCursorType.SizeWestEast);
+    private static readonly Cursor? _cursorNS = MakeCursor(StandardCursorType.SizeNorthSouth);
+    private static readonly Cursor? _cursorNWSE = MakeCursor(StandardCursorType.SizeAll);
+    private static readonly Cursor? _cursorNESW = MakeCursor(StandardCursorType.SizeAll);
 
-        switch (zone)
+    private static Cursor? MakeCursor(StandardCursorType shape)
+    {
+        try { return new Cursor(shape); }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 显示 / 熄灭贴图描边（上游 2026-12-06）。描边不是常驻的：常驻白边太碍眼，
+    /// 全去掉又找不到贴图，所以只在"刚贴上来"和"鼠标/手指在图上"时出现。
+    /// </summary>
+    private void ShowEdge(double opacity)
+    {
+        try
         {
-            case 1: HoverEdge.Width = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; break;
-            case 2: HoverEdge.Width = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right; break;
-            case 3: HoverEdge.Height = t; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top; break;
-            case 4: HoverEdge.Height = t; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom; break;
-            case 5: HoverEdge.Width = t; HoverEdge.Height = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top; break;
-            case 6: HoverEdge.Width = t; HoverEdge.Height = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top; break;
-            case 7: HoverEdge.Width = t; HoverEdge.Height = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom; break;
-            case 8: HoverEdge.Width = t; HoverEdge.Height = t; HoverEdge.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right; HoverEdge.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom; break;
+            StopFlash();
+            EdgeLine.Opacity = opacity;
         }
+        catch { }
+    }
 
-        HoverEdge.IsVisible = true;
+    private void HideEdge()
+    {
+        try
+        {
+            StopFlash();
+            EdgeLine.Opacity = 0;
+        }
+        catch { }
+    }
+
+    /// <summary>亮一下再淡出：告诉用户"这里有一张贴图"，之后不再打扰。
+    /// 上游用 XAML Storyboard（1.4 秒：亮 0.7 秒 → 淡出 0.7 秒），Avalonia 移植用定时器驱动。</summary>
+    private void FlashEdge()
+    {
+        try
+        {
+            StopFlash();
+            EdgeLine.Opacity = 1;
+            _flashStart = DateTime.UtcNow;
+
+            _flashTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _flashTimer.Tick += (_, _) =>
+            {
+                try
+                {
+                    var t = (DateTime.UtcNow - _flashStart).TotalMilliseconds;
+                    if (t >= 1400)
+                    {
+                        EdgeLine.Opacity = 0;
+                        StopFlash();
+                        return;
+                    }
+                    // 前 0.7 秒保持全亮，之后线性淡出（与上游关键帧一致）
+                    EdgeLine.Opacity = t <= 700 ? 1.0 : Math.Max(0, 1.0 - (t - 700) / 700.0);
+                }
+                catch { StopFlash(); }
+            };
+            _flashTimer.Start();
+        }
+        catch { }
+    }
+
+    private void StopFlash()
+    {
+        try { _flashTimer?.Stop(); } catch { }
     }
 
     private void CloseSticker()

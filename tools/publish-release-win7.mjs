@@ -49,6 +49,10 @@ function opt(name, fallback = '') {
 const version = opt('version').replace(/^(win7-)?(dv)?/i, '');
 const installer = opt('installer');
 const portable = opt('portable');
+// 可选的瘦包（不含运行时，自上游 insider1.5 移植，2026-12-07）。文件名须以 -slim.exe 结尾。
+// 给了就与完整包一起上传；没给也不影响 —— 客户端更新没有瘦包会退回完整包
+//（见 Shared/Updating/SlimPackageGate 与 GitHubReleaseSource 的 IsSlim）。
+const slimInstaller = opt('slim');
 const imageFile = opt('image');
 const notesFile = opt('notes');
 const isDraft = args.includes('--draft');
@@ -111,6 +115,7 @@ async function prepareAsset(file, required) {
 
 const installerAsset = await prepareAsset(installer, true);
 const portableAsset = portable ? await prepareAsset(portable, true) : null;
+const slimAsset = slimInstaller ? await prepareAsset(slimInstaller, true) : null;
 
 const body = notesFile ? await readFile(resolve(notesFile), 'utf8') : '';
 
@@ -139,6 +144,10 @@ console.log(`           MD5 ${installerAsset.md5}`);
 if (portableAsset) {
   console.log(`便携包    : ${basename(portableAsset.path)}  ${portableAsset.sizeMB} MB`);
   console.log(`           MD5 ${portableAsset.md5}`);
+}
+if (slimAsset) {
+  console.log(`瘦包      : ${basename(slimAsset.path)}  ${slimAsset.sizeMB} MB`);
+  console.log(`           MD5 ${slimAsset.md5}`);
 }
 console.log(`说明      : ${body ? notesFile + '（' + body.length + ' 字）' : '（空）'}`);
 console.log(`配图      : ${imagePath ? basename(imagePath) : '（没给 --image）'}`);
@@ -198,6 +207,7 @@ console.log('2/2 上传资产…');
 const uploads = [
   installerAsset.path, installerAsset.md5Path,
   ...(portableAsset ? [portableAsset.path, portableAsset.md5Path] : []),
+  ...(slimAsset ? [slimAsset.path, slimAsset.md5Path] : []),
   ...(imagePath ? [imagePath] : []),
 ];
 // 同一个 Release 里资产名不能重复 → 已存在的同名资产：内容一致就跳过，变了就先删后传

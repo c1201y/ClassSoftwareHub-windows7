@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -353,8 +353,14 @@ public sealed partial class ShellPage : PageBase
                 .Select(t => t.Id)
                 .ToHashSet(StringComparer.Ordinal);
 
+            // 虚拟键盘是已知特例：XAML 子项声明在「课堂工具」组（历史原因），但刻意不进
+            // ToolCatalog（它是实验功能不是工具，见 NavLayout.Tools 注释）。
+            // 自检把它当合法例外，不再报警。
+            grouped.Add("virtualkeyboard");
+            experimental.Add("virtualkeyboard");
+
             var missing = cat.Except(grouped).Except(experimental).OrderBy(x => x).ToList();
-            var extra = grouped.Except(cat).OrderBy(x => x).ToList();
+            var extra = grouped.Except(cat).Except(experimental).OrderBy(x => x).ToList();
             if (missing.Count > 0 || extra.Count > 0)
             {
                 Platform.PortLog.Step("⚠️ 导航「内置工具」子项与 ToolCatalog 不一致："
@@ -1337,6 +1343,9 @@ public sealed partial class ShellPage : PageBase
                 ContentFrame.Navigate(typeof(ProcessGuardPage));
                 return;
             case "virtualkeyboard":
+                // 虚拟键盘页（实验性，XAML 子项 Tag 同名）。2026-12-07 修复：此前这里
+                // 是空 return，点导航子项没有任何反应（页面不切、高亮也不动）。
+                ContentFrame.Navigate(typeof(VirtualKeyboardPage));
                 return;
             case "autoshutdown":
                 ContentFrame.Navigate(typeof(AutoShutdownPage));

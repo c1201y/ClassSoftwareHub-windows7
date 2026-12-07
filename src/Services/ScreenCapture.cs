@@ -294,6 +294,54 @@ public static class ScreenCapture
     /// </summary>
     public static (int X, int Y, int W, int H)? WindowRectUnderPoint(int px, int py)
     {
+        var found = FindUnderPoint(px, py);
+        if (found is null) return null;
+
+        var hitBounds = found.Value.Bounds;
+
+        // 夹进虚拟桌面（有些窗口边界能跑到屏幕外）
+        var (vx, vy, vw, vh) = VirtualScreen();
+        var l = Math.Clamp(hitBounds.Left, vx, vx + vw - 1);
+        var t = Math.Clamp(hitBounds.Top, vy, vy + vh - 1);
+        var rr = Math.Clamp(hitBounds.Right, l + 1, vx + vw);
+        var bb = Math.Clamp(hitBounds.Bottom, t + 1, vy + vh);
+        return (l, t, rr - l, bb - t);
+    }
+
+    /// <summary>光标底下那个窗口的句柄（过滤规则与 <see cref="WindowRectUnderPoint"/> 完全一致）。
+    /// 上游 2026-12-06 新增，照搬。</summary>
+    public static IntPtr WindowHandleUnderPoint(int px, int py) => FindUnderPoint(px, py)?.Hwnd ?? IntPtr.Zero;
+
+    /// <summary>某个窗口的真实可视边界（物理像素，去掉阴影与不可见缩放边框）。
+    /// 上游 2026-12-06 新增，照搬；Win7 没有 DWM 窗口圆角/阴影，<c>DwmGetWindowAttribute</c>
+    /// 失败即退回 <c>GetWindowRect</c>（上游代码本身带 try/catch，保持）。</summary>
+    public static (int X, int Y, int W, int H)? WindowFrameOf(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return null;
+        if (!NativeMethods.GetWindowRect(hwnd, out var r)) return null;
+
+        var b = r;
+        try
+        {
+            if (NativeMethodsEx.DwmGetWindowAttribute(hwnd, NativeMethodsEx.DWMWA_EXTENDED_FRAME_BOUNDS, out var dwm, Marshal.SizeOf<NativeMethods.RECT>()) == 0)
+                b = dwm;
+        }
+        catch { }
+
+        if (b.Right <= b.Left || b.Bottom <= b.Top) b = r;
+
+        var (vx, vy, vw, vh) = VirtualScreen();
+        var l = Math.Clamp(b.Left, vx, vx + vw - 1);
+        var t = Math.Clamp(b.Top, vy, vy + vh - 1);
+        var rr = Math.Clamp(b.Right, l + 1, vx + vw);
+        var bb = Math.Clamp(b.Bottom, t + 1, vy + vh);
+        return (l, t, rr - l, bb - t);
+    }
+
+    /// <summary>按 z 序找光标底下第一个符合条件的窗口（自家窗口、工具窗、浮层、系统壳都跳过）。
+    /// 上游 2026-12-06 从 <see cref="WindowRectUnderPoint"/> 里拆出来的公共部分，照搬。</summary>
+    private static (IntPtr Hwnd, NativeMethods.RECT Bounds)? FindUnderPoint(int px, int py)
+    {
         var myPid = (uint)Environment.ProcessId;
         var hit = IntPtr.Zero;
         var hitBounds = default(NativeMethods.RECT);
@@ -339,14 +387,7 @@ public static class ScreenCapture
         }
 
         if (hit == IntPtr.Zero) return null;
-
-        // 夹进虚拟桌面（有些窗口边界能跑到屏幕外）
-        var (vx, vy, vw, vh) = VirtualScreen();
-        var l = Math.Clamp(hitBounds.Left, vx, vx + vw - 1);
-        var t = Math.Clamp(hitBounds.Top, vy, vy + vh - 1);
-        var rr = Math.Clamp(hitBounds.Right, l + 1, vx + vw);
-        var bb = Math.Clamp(hitBounds.Bottom, t + 1, vy + vh);
-        return (l, t, rr - l, bb - t);
+        return (hit, hitBounds);
     }
 
     private static readonly HashSet<string> ShellClassNames = new()

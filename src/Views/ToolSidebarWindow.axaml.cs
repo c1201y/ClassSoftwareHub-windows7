@@ -3227,7 +3227,7 @@ public sealed partial class ToolSidebarWindow : Window
 
                     // 不只是"待确认"能走到这儿：出错时也会有提示（例如"截屏启动失败，看日志"）。
                     //    那种没什么可确认的，给个「知道了」就行 —— 不摆红色危险键、也不执行。
-                    ShowConfirmFlyout(b, title, body, asks ? "确定关闭" : "知道了", () =>
+                    ShowConfirmFlyout(b, title, body, asks ? TeachingActions.ConfirmLabel(m.Id) : "知道了", () =>
                     {
                         if (!asks) return;                 // 纯提示：按掉就完事
                         confirmed = true;
