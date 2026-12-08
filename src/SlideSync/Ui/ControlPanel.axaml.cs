@@ -1000,12 +1000,29 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             var top = TopLevel.GetTopLevel(this);
             if (top?.StorageProvider == null)
             {
-                // 排障（2026-12-08）：用户报「设置页按钮大多不生效」。
-                // 这条日志区分两种情况：TopLevel 压根解析不出来（嵌在 ThemeVariantScope 里
-                // 可能拿到 null），还是解析出来了但平台没提供 StorageProvider。
-                Log("export: top=" + (top is null ? "null" : top.GetType().Name)
-                    + " provider=" + (top?.StorageProvider is null ? "null" : "ok"));
-                ShowHint("导出失败：拿不到文件对话框");
+                // 2026-12-08：文件对话框拿不到时不再「点了没反应」。
+                // 退回固定目录（设置目录）落一份，并把完整路径写到提示行 ——
+                // 老师至少能拿到文件，而不是以为按钮坏了。
+                // 用户报「设置页按钮大多不生效」，导出/导入两个按钮正是这种情况。
+                Log("export: top=" + (top is null ? "null" : top.GetType().Name) + " provider=null");
+                var fallback = SettingsTransfer.SuggestedFileName(DateTime.Now);
+                // DataFolder 由服务在启动时写进来（台账目录）；万一还没写，退回用户目录下的固定位置。
+                var dir2 = string.IsNullOrWhiteSpace(settings.DataFolder)
+                    ? System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "ClassSoftwareHub", "slidesync")
+                    : settings.DataFolder;
+                var path2 = System.IO.Path.Combine(dir2, fallback);
+                try
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path2)!);
+                    File.WriteAllText(path2, json, new UTF8Encoding(false));
+                    ShowHint("文件对话框不可用，已导出到 " + path2);
+                }
+                catch (Exception ex2)
+                {
+                    ShowHint("导出失败：" + ex2.Message);
+                }
                 return;
             }
             var file = await top.StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions

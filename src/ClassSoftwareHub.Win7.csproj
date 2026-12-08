@@ -155,11 +155,6 @@
 
   <ItemGroup>
     <!-- Avalonia XAML 资源 -->
-      <!-- 2026-12-08：随包的 ClassIsland 精简版插件（.cipx）要落在输出目录的 ci-widget\ 下，
-       ClassIslandLink.EnsureCiWidget 就是按 AppContext.BaseDirectory\ci-widget\<包名> 去装的。
-       之前靠打包脚本手工拷，容易漏（漏了就是「自动装插件失效」）。 -->
-  <None Include="..\Assets\ci-widget\*.cipx" Link="ci-widget\%(Filename)%(Extension)"
-        CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.cs" />
     <AvaloniaResource Include="..\Assets\**\*.png" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- 教室喊话窗的正文/署名/倒计时字体（AnnounceWindow.axaml 按
@@ -257,5 +252,16 @@
     <AvaloniaResource Remove="Launcher\**" />
     <Content Remove="Launcher\**" />
   </ItemGroup>
+
+  <!-- 2026-12-08：随包的 ClassIsland 精简版插件（.cipx）必须落在输出目录的 ci-widget\ 下。
+       ClassIslandLink.EnsureCiWidget 按 AppContext.BaseDirectory\ci-widget\<包名> 装包。
+       之前靠打包脚本手工拷，漏了就表现为「自动装插件失效」。
+       ⚠️ 用显式 Target：None+CopyToOutputDirectory 在本工程里不生效（rebuild 后输出目录仍为空）。 -->
+  <Target Name="CopyCiWidget" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <_CiCipx Include="$(MSBuildProjectDirectory)\..\Assets\ci-widget\*.cipx" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_CiCipx)" DestinationFolder="$(OutDir)ci-widget" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
