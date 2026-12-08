@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     ClassSoftwareHub · Windows 7 移植版（代号 csh-win7）
@@ -155,7 +155,12 @@
 
   <ItemGroup>
     <!-- Avalonia XAML 资源 -->
-    <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.cs" />
+      <!-- 2026-12-08：随包的 ClassIsland 精简版插件（.cipx）要落在输出目录的 ci-widget\ 下，
+       ClassIslandLink.EnsureCiWidget 就是按 AppContext.BaseDirectory\ci-widget\<包名> 去装的。
+       之前靠打包脚本手工拷，容易漏（漏了就是「自动装插件失效」）。 -->
+  <None Include="..\Assets\ci-widget\*.cipx" Link="ci-widget\%(Filename)%(Extension)"
+        CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+<AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.cs" />
     <AvaloniaResource Include="..\Assets\**\*.png" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- 教室喊话窗的正文/署名/倒计时字体（AnnounceWindow.axaml 按
          avares://ClassSoftwareHub/Assets/Fonts/HarmonyOS_Sans_SC_*.ttf 引用）。

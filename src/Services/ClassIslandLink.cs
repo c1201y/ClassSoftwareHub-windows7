@@ -75,6 +75,8 @@ public static class ClassIslandLink
 
     private const string CiWidgetPackageName = "ClassSoftwareHub.CiWidget.cipx";
     private const string CiWidgetPackage17 = "ClassSoftwareHub.CiWidget.1.7.cipx";   // CI 1.x（WPF）
+    /// <summary>CI 2.2+（跑 net10）用的精简版包（2026-12-08 新增，与 net8 那份并存）。</summary>
+    private const string CiWidgetPackageNet10 = "ClassSoftwareHub.CiWidget.net10.cipx";
 
     public const string PluginId = "ClassSlideSync.Plugin";
     public const string PluginName = "课件续页";
@@ -464,8 +466,13 @@ public static class ClassIslandLink
                 return true;
             }
 
-            // CI 1.x 是 WPF 时代，组件必须用 1.7 那份包；2.x 用默认（Avalonia）那份。
-            var asset = (ci.Version ?? "").StartsWith("1.", StringComparison.Ordinal) ? CiWidgetPackage17 : CiWidgetPackageName;
+            // CI 1.x 是 WPF 时代，组件必须用 1.7 那份包；
+            // 2.x 分两种运行时：2.2+ 跑 net10，2.0/2.1 跑 net8 —— 各用各的包（2026-12-08）。
+            // ⚠️ 两个包都随 CSH 分发，所以这里**不需要联网下载**。
+            var asset =
+                (ci.Version ?? "").StartsWith("1.", StringComparison.Ordinal) ? CiWidgetPackage17
+                : ci.UsesNet10 ? CiWidgetPackageNet10
+                : CiWidgetPackageName;
             var package = Path.Combine(AppContext.BaseDirectory, "ci-widget", asset);
             if (!File.Exists(package))
             {
