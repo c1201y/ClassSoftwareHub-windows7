@@ -175,6 +175,59 @@ public static class ToolCatalog
             Desc = "校验文件：拖入即得 MD5 / SHA-1 / SHA-256 / SHA-512，可粘贴官方值自动核对；也可做 Base64、URL 编解码。",
             Glyph = "\uE943", Page = typeof(EncodingToolPage), Group = ToolGroup.System
         },
+        // 时间戳转换（2026-12-05 对齐网页版 tools/TimestampTool.vue）：Unix 秒/毫秒与日期互转，纯本地计算。
+        new ToolDef
+        {
+            Id = "timestamp", Name = "时间戳转换",
+            Desc = "Unix 时间戳与日期互转，秒 / 毫秒自动识别，附实时当前时间戳与相对时间。",
+            Glyph = "\uE916", Page = typeof(TimestampToolPage), Group = ToolGroup.System
+        },
+        // 文本处理（2026-12-05 对齐网页版 tools/TextTool.vue）：去重/去空行/排序/大小写/中英标点互转，纯本地。
+        new ToolDef
+        {
+            Id = "text-tool", Name = "文本处理",
+            Desc = "批量整理文本：去重行、去空行、排序、大小写转换、中英文标点互转、折叠空格，并统计字数。",
+            Glyph = "\uE8A1", Page = typeof(TextToolPage), Group = ToolGroup.System
+        },
+        // 正则测试（2026-12-05 对齐网页版 tools/RegexTool.vue）：实时匹配 / 分组 / 替换预览，纯本地。
+        new ToolDef
+        {
+            Id = "regex", Name = "正则测试",
+            Desc = "写正则表达式实时匹配文本，列出每处匹配与捕获分组，并预览替换结果。",
+            Glyph = "\uE943", Page = typeof(RegexToolPage), Group = ToolGroup.System
+        },
+        // 文本对比（2026-12-05 对齐网页版 tools/TextDiffTool.vue）：逐行 LCS diff，纯本地。
+        new ToolDef
+        {
+            Id = "text-diff", Name = "文本对比",
+            Desc = "两段文本逐行比较，标出新增 / 删除 / 相同行，可忽略大小写与空白。",
+            Glyph = "\uE8C4", Page = typeof(TextDiffToolPage), Group = ToolGroup.System
+        },
+        // 单位换算（2026-12-06 对齐网页版 tools/UnitConvertTool.vue）：长度/质量/温度/存储等，纯本地。
+        new ToolDef
+        {
+            Id = "unit-convert", Name = "单位换算",
+            Desc = "长度、质量、面积、体积、温度、时间、速度、存储、速率、能量、压强的常用单位互转。",
+            Glyph = "\uE8EF", Page = typeof(UnitConvertToolPage), Group = ToolGroup.System
+        },
+        // 图片格式转换（2026-12-06 对齐网页版 tools/ImageConvertTool.vue）：JPG/PNG/WebP + 质量 + 最长边 + 底色。
+        new ToolDef
+        {
+            Id = "image-convert", Name = "图片格式转换",
+            Desc = "批量把图片转成 JPG / PNG / WebP，可调质量、限制最长边、为透明图铺底色。",
+            Glyph = "\uE8B9", Page = typeof(ImageConvertToolPage), Group = ToolGroup.System
+        },
+          // ⚠️ 2026-12-08 合并：此处原有第二条 markdown（12-06 对齐网页版的精简版，Group=System），
+          //    与下面 "Markdown 工具"（完整版，Group=Classroom，带打开本地文件 / 导出 PDF）**Id 撞了**，
+          //    两条并存会让工具索引页出现两张同 Id 的卡、导航里两个同名子项 —— 已删除精简版，
+          //    保留下面功能更完整的一项。侧边栏 tool-markdown / 搜索索引仍按 Id=markdown 对齐。
+        // 颜色转换（2026-12-06 对齐网页版 tools/ColorConvertTool.vue）：HEX/RGB/HSL 互转 + 配色方案。
+        new ToolDef
+        {
+            Id = "color-convert", Name = "颜色转换",
+            Desc = "HEX / RGB / HSL 三向互转，并生成邻近、互补、分裂、三角、四角配色方案。",
+            Glyph = "\uE790", Page = typeof(ColorConvertToolPage), Group = ToolGroup.System
+        },
         // 二维码分享（2026-12-05 自 Win10 版移植）：把链接或本机文件变成二维码，手机扫码打开/下载。
         // ⚠️ 页面自己起一个临时 HTTP 服务，所以**没网也能用**（同一局域网即可）；有效期上限 10 分钟是原版口径。
         new ToolDef

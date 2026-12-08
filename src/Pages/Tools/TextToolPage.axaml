@@ -1,0 +1,85 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.TextToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 文本处理（对齐网页版 tools/TextTool.vue，2026-12-05 移植）：
+         统计字数/字符/行、去重行、去空行、裁剪、排序、大小写、中英标点互转、折叠空格。纯本地。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="文本处理" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="批量整理文本：去重、去空行、排序、大小写、中英标点互转等。" />
+            </StackPanel>
+
+            <!-- 输入 / 输出 两栏 -->
+            <Grid Grid.Row="1" Margin="0,14,0,0" ColumnDefinitions="*,*">
+                <Border CornerRadius="10" Padding="16" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="输入" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="清空" Click="Clear_Click" Padding="10,2,10,2" FontSize="12.5" />
+                        </Grid>
+                        <TextBox x:Name="InputBox" Margin="0,10,0,0" AcceptsReturn="True" TextWrapping="Wrap" Height="180"
+                                 Watermark="粘贴或输入文本" FontFamily="Consolas" FontSize="13" TextChanged="Input_TextChanged" />
+                        <TextBlock x:Name="Stats" Margin="0,8,0,0" FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Margin="14,0,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="结果" FontSize="13" FontWeight="Bold" />
+                        <TextBox x:Name="OutputBox" Margin="0,10,0,0" AcceptsReturn="True" TextWrapping="Wrap" Height="180"
+                                 Watermark="点下面的按钮生成" FontFamily="Consolas" FontSize="13" IsReadOnly="True" />
+                        <StackPanel Margin="0,8,0,0" Orientation="Horizontal" Spacing="8">
+                            <Button Content="复制结果" Click="CopyOut_Click" />
+                            <Button Content="替换输入" Click="UseOutput_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 操作按钮组 -->
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="行" FontSize="12" Opacity="0.7" Width="34" VerticalAlignment="Center" />
+                        <Button Content="去重行" Click="Dedupe_Click" />
+                        <Button Content="去空行" Click="RemoveEmpty_Click" />
+                        <Button Content="逐行裁剪" Click="TrimLines_Click" />
+                        <Button Content="倒序" Click="Reverse_Click" />
+                        <Button Content="排序" Click="Sort_Click" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="大小写" FontSize="12" Opacity="0.7" Width="34" VerticalAlignment="Center" />
+                        <Button Content="全大写" Click="Upper_Click" />
+                        <Button Content="全小写" Click="Lower_Click" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="标点" FontSize="12" Opacity="0.7" Width="34" VerticalAlignment="Center" />
+                        <Button Content="中文标点转英文" Click="CnToEn_Click" />
+                        <Button Content="英文标点转中文" Click="EnToCn_Click" />
+                        <Button Content="折叠空格" Click="Collapse_Click" />
+                        <Button Content="首尾裁剪" Click="TrimAll_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="3" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>

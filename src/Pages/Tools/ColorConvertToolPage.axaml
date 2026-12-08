@@ -1,0 +1,62 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.ColorConvertToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 颜色转换（对齐网页版 tools/ColorConvertTool.vue，2026-12-06 移植）：
+         HEX / RGB / HSL 三向互转 + 配色方案（邻近/互补/分裂/三角/四角）。纯本地。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="颜色转换" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="HEX / RGB / HSL 互转，并生成一组配色方案。单击色块复制。" />
+            </StackPanel>
+
+            <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <Grid ColumnDefinitions="Auto,*" >
+                    <Border x:Name="Preview" Width="96" Height="96" CornerRadius="8" Margin="0,0,18,0"
+                            BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="10">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="HEX" FontSize="12" Opacity="0.7" Width="36" VerticalAlignment="Center" />
+                            <TextBox x:Name="HexBox" Width="120" FontFamily="Consolas" TextChanged="Hex_Changed" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="RGB" FontSize="12" Opacity="0.7" Width="36" VerticalAlignment="Center" />
+                            <TextBox x:Name="RBox" Width="64" FontFamily="Consolas" TextChanged="Rgb_Changed" />
+                            <TextBox x:Name="GBox" Width="64" FontFamily="Consolas" TextChanged="Rgb_Changed" />
+                            <TextBox x:Name="BBox" Width="64" FontFamily="Consolas" TextChanged="Rgb_Changed" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="HSL" FontSize="12" Opacity="0.7" Width="36" VerticalAlignment="Center" />
+                            <TextBox x:Name="HBox" Width="64" FontFamily="Consolas" TextChanged="Hsl_Changed" />
+                            <TextBox x:Name="SBox" Width="64" FontFamily="Consolas" TextChanged="Hsl_Changed" />
+                            <TextBox x:Name="LBox" Width="64" FontFamily="Consolas" TextChanged="Hsl_Changed" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="配色方案" FontSize="13" FontWeight="Bold" />
+                    <StackPanel x:Name="HarmonyHost" Spacing="10" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="3" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>

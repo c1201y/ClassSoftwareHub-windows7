@@ -271,12 +271,13 @@
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
 
-                        <!-- 虚拟键盘（实验性）：自绘键盘，要走触摸钩子/UIA 落点判定，因此归在实验性 -->
-                        <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
-                            <fa:NavigationViewItem.IconSource>
-                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE765;" />
-                            </fa:NavigationViewItem.IconSource>
-                        </fa:NavigationViewItem>
+                        <!-- ⚠️ 2026-12-05：「虚拟键盘」原来物理写在课堂工具块里，但它**不在 ToolCatalog**
+                             （和「程序专杀」同类，是独立功能页），VerifyToolNavItems 因此每次启动都报
+                             「导航项不在 catalog=[virtualkeyboard]」。它的注释本来就写着"归在实验性"——
+                             现已移到下面 ExperimentalNav 块，与 machinecheck / procguard 同一模式。 -->
+                        <!-- 合并说明（2026-12-08）：上面这条「移走」的说明与 main 上新增的
+                             Markdown 导航项**互不冲突**，两边都保留：虚拟键盘不再留在这个块里，
+                             Markdown 条目照常保留。 -->
                     </fa:NavigationViewItem.MenuItems>
                 </fa:NavigationViewItem>
                 <!--
@@ -297,6 +298,46 @@
                         <fa:NavigationViewItem Content="编码 / 哈希工具" Tag="encoding">
                             <fa:NavigationViewItem.IconSource>
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE943;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="时间戳转换" Tag="timestamp">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE916;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="文本处理" Tag="text-tool">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8A1;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="正则测试" Tag="regex">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE943;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="文本对比" Tag="text-diff">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8C4;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="单位换算" Tag="unit-convert">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8EF;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="图片格式转换" Tag="image-convert">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8B9;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="Markdown" Tag="markdown">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE8A5;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <fa:NavigationViewItem Content="颜色转换" Tag="color-convert">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE790;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
                         <!-- 2026-12-05 自 Win10 版移植的两个工具；缺了这两项，启动时会报「导航项与 ToolCatalog 不一致」 -->
@@ -482,6 +523,16 @@
                         <fa:NavigationViewItem Content="开机启动项" Tag="startup">
                             <fa:NavigationViewItem.IconSource>
                                 <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE945;" />
+                            </fa:NavigationViewItem.IconSource>
+                        </fa:NavigationViewItem>
+                        <!--
+                          虚拟键盘（2026-12-05 从课堂工具块移来）：自绘键盘，走触摸钩子 / UIA 落点判定。
+                          与程序专杀同类，是独立功能页、不进 ToolCatalog；放本组才不会被
+                          VerifyToolNavItems 判成「导航项不在 catalog」。
+                        -->
+                        <fa:NavigationViewItem Content="虚拟键盘" Tag="virtualkeyboard">
+                            <fa:NavigationViewItem.IconSource>
+                                <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24" Glyph="&#xE765;" />
                             </fa:NavigationViewItem.IconSource>
                         </fa:NavigationViewItem>
                         <!--

@@ -1,0 +1,76 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.UnitConvertToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 单位换算（对齐网页版 tools/UnitConvertTool.vue，2026-12-06 移植）：
+         长度/质量/面积/体积/温度/时间/速度/存储/速率/能量/压强，纯本地换算。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="单位换算" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="长度、质量、温度、存储、压强等常用单位的相互换算。" />
+            </StackPanel>
+
+            <Grid Grid.Row="1" Margin="0,14,0,0" ColumnDefinitions="*,*">
+                <!-- 左：输入区 -->
+                <Border CornerRadius="10" Padding="16" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        VerticalAlignment="Top">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="类别" FontSize="12" Opacity="0.7" />
+                        <ComboBox x:Name="CatBox" HorizontalAlignment="Stretch"
+                                  SelectionChanged="Cat_Changed" />
+
+                        <TextBlock Text="数值" FontSize="12" Opacity="0.7" Margin="0,4,0,0" />
+                        <TextBox x:Name="ValueBox" FontFamily="Consolas" Text="1" TextChanged="Value_Changed" />
+
+                        <Grid ColumnDefinitions="*,Auto,*" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="从" FontSize="12" Opacity="0.7" />
+                                <ComboBox x:Name="FromBox" HorizontalAlignment="Stretch" SelectionChanged="Unit_Changed" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="⇄" Margin="8,16,8,0" VerticalAlignment="Center"
+                                    Click="Swap_Click" ToolTip.Tip="互换" />
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="到" FontSize="12" Opacity="0.7" />
+                                <ComboBox x:Name="ToBox" HorizontalAlignment="Stretch" SelectionChanged="Unit_Changed" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="ResultText" Margin="0,8,0,0" FontSize="26" FontWeight="Bold"
+                                   FontFamily="Consolas" TextWrapping="Wrap" />
+                        <TextBlock x:Name="FormulaText" FontSize="12" Opacity="0.6" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 右：全部单位 -->
+                <Border Grid.Column="1" Margin="14,0,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        VerticalAlignment="Top">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="换算成所有单位" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="单击复制" FontSize="11.5" Opacity="0.55" VerticalAlignment="Center" />
+                        </Grid>
+                        <ScrollViewer MaxHeight="420" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="RowsHost" Spacing="2" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock x:Name="Toast" Grid.Row="2" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>
