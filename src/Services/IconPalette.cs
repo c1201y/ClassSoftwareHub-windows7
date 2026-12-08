@@ -140,7 +140,11 @@ public static class IconPalette
                 }
                 catch (Exception ex)
                 {
-                    Core.AppLog.Exception("palette", ex, "取图标主色");
+                    // ⚠️ 联网取图标算主色失败是**预期内**的降级（离线 / 403 / 限流都会走到这里），
+                    //    下面紧接着还会退回本机缓存那张、再退回调用方的强调色兜底 —— 功能不受影响。
+                    //    所以记 Warning 而不是 Error：用 Exception() 会把每个图标都刷一条带堆栈的错误，
+                    //    软件页几十个图标就是几十条，把日志查看器淹成"全是错"（2026-12-05 实机测试发现）。
+                    Core.AppLog.Catch("palette", "联网取图标主色（将退回本机缓存 / 强调色）", ex, Core.LogLevel.Debug);
                 }
 
                 if (picked is null) picked = await PickFromLocalAsync(url).ConfigureAwait(false);

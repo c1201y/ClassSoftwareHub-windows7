@@ -173,6 +173,10 @@ internal static class Program
             SoftwareSlug.EnsureUnique("demo", System.Array.Empty<string>()) == "demo");
 
         CheckElevatedArtifact();
+        CheckMarkdownToHtml();
+        CheckColorMath();
+        CheckUnitConversion();
+        CheckTextDiff();
 
         Console.WriteLine(new string('-', 60));
         Console.WriteLine(_failed == 0 ? "全部通过。" : $"失败 {_failed} 项。");
@@ -242,5 +246,155 @@ internal static class Program
         }
         catch (InvalidOperationException) { ctrlRejected = true; }
         Check("拒绝脚本内的控制字符", ctrlRejected);
+    }
+
+    /// <summary>
+    /// 2026-12-06：Markdown 工具「复制 HTML」用的转换器。
+    /// 重点是**转义**——原始 HTML 必须变成文本，绝不能原样进输出（否则就是注入）。
+    /// </summary>
+    private static void CheckMarkdownToHtml()
+    {
+        var h1 = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("# 标题");
+        Check("Markdown 标题渲染为 h1", h1.Contains("<h1>标题</h1>"));
+
+        var bold = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("这是**粗体**");
+        Check("Markdown 粗体渲染为 strong", bold.Contains("<strong>粗体</strong>"));
+
+        var italic = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("这是*斜体*");
+        Check("Markdown 斜体渲染为 em", italic.Contains("<em>斜体</em>"));
+
+        var code = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("`x = 1`");
+        Check("Markdown 行内代码渲染为 code", code.Contains("<code>x = 1</code>"));
+
+        var link = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("[官网](https://example.com)");
+        Check("Markdown 链接渲染为 a", link.Contains("<a href=\"https://example.com\">官网</a>"));
+
+        var table = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("| a | b |\n|---|---|\n| 1 | 2 |");
+        Check("Markdown 表格渲染为 table", table.Contains("<table>") && table.Contains("<th>a</th>") && table.Contains("<td>1</td>"));
+
+        // ⚠️ 注入防护：原始 <script> 必须被转义，输出里不能出现真正的标签
+        var xss = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("<script>alert(1)</script>");
+        Check("Markdown 转义原始 HTML（防注入）",
+            xss.Contains("&lt;script&gt;") && !xss.Contains("<script>"));
+
+        // 引号也要转义，免得属性逃逸
+        var quote = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("[x](a\"onmouseover=1)");
+        Check("Markdown 转义引号", quote.Contains("&quot;"));
+
+        var fence = ClassSoftwareHub.Desktop.Services.MarkdownToHtml.Convert("```csharp\nvar a = 1;\n```");
+        Check("Markdown 围栏代码块渲染为 pre/code",
+            fence.Contains("<pre><code class=\"language-csharp\">") && fence.Contains("var a = 1;"));
+    }
+
+    /// <summary>
+    /// 2026-12-06：颜色转换工具的色彩数学。重点是 RGB↔HSL 往返不失真、HEX 解析容错。
+    /// </summary>
+    private static void CheckColorMath()
+    {
+        // 纯红 / 纯绿 / 纯蓝的 HSL 是标准值，先钉死
+        var red = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(255, 0, 0);
+        Check("纯红 HSL 为 0/100/50", Math.Abs(red.H) < 0.05 && Math.Abs(red.S - 100) < 0.05 && Math.Abs(red.L - 50) < 0.05);
+
+        var green = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 255, 0);
+        Check("纯绿 HSL 色相为 120", Math.Abs(green.H - 120) < 0.05);
+
+        var blue = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 0, 255);
+        Check("纯蓝 HSL 色相为 240", Math.Abs(blue.H - 240) < 0.05);
+
+        // 灰色饱和度必须为 0
+        var gray = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(128, 128, 128);
+        Check("灰色饱和度为 0", Math.Abs(gray.S) < 0.05);
+
+        // HSL → RGB 往返（允许 ±1 的取整误差）
+        var (h, s, l) = ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHsl(0, 120, 212);
+        var back = ClassSoftwareHub.Desktop.Services.ColorMath.HslToRgb(h, s, l);
+        Check("RGB→HSL→RGB 往返不失真",
+            Math.Abs(back.R - 0) <= 1 && Math.Abs(back.G - 120) <= 1 && Math.Abs(back.B - 212) <= 1);
+
+        // HEX 格式化与解析
+        Check("RGB 转 HEX 为小写带井号",
+            ClassSoftwareHub.Desktop.Services.ColorMath.RgbToHex(0, 120, 212) == "#0078d4");
+
+        var parsed6 = ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("#0078D4");
+        Check("6 位 HEX 解析正确", parsed6 is { R: 0, G: 120, B: 212 });
+
+        var parsed3 = ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("f00");
+        Check("3 位 HEX 展开解析正确", parsed3 is { R: 255, G: 0, B: 0 });
+
+        Check("非法 HEX 返回 null", ClassSoftwareHub.Desktop.Services.ColorMath.ParseHex("zzz") is null);
+    }
+
+    /// <summary>
+    /// 2026-12-06：单位换算表。钉住几个日常一定能验证的等式，防止换算系数被改错。
+    /// </summary>
+    private static void CheckUnitConversion()
+    {
+        static double Conv(string catId, string fromId, string toId, double v)
+        {
+            var cat = ClassSoftwareHub.Desktop.Services.UnitConversion.CategoryOf(catId);
+            var from = cat.Units.First(u => u.Id == fromId);
+            var to = cat.Units.First(u => u.Id == toId);
+            return ClassSoftwareHub.Desktop.Services.UnitConversion.Convert(v, from, to);
+        }
+
+        Check("1 km = 1000 m", Math.Abs(Conv("length", "km", "m", 1) - 1000) < 1e-9);
+        Check("1 in = 25.4 mm", Math.Abs(Conv("length", "in", "mm", 1) - 25.4) < 1e-9);
+        Check("1 kg = 1000 g", Math.Abs(Conv("mass", "kg", "g", 1) - 1000) < 1e-9);
+        Check("1 h = 3600 s", Math.Abs(Conv("time", "h", "s", 1) - 3600) < 1e-9);
+        Check("1 GB = 1024 MB", Math.Abs(Conv("storage", "GB", "MB", 1) - 1024) < 1e-9);
+        Check("1 kWh = 3.6e6 J", Math.Abs(Conv("energy", "kWh", "J", 1) - 3.6e6) < 1e-3);
+        Check("1 atm = 101325 Pa", Math.Abs(Conv("pressure", "atm", "Pa", 1) - 101325) < 1e-6);
+        Check("1 Mbps = 1e6 bps", Math.Abs(Conv("rate", "Mbps", "bps", 1) - 1e6) < 1e-6);
+
+        // 温度带偏移量，是最容易写错的一类
+        Check("0 °C = 32 °F", Math.Abs(Conv("temperature", "°C", "°F", 0) - 32) < 1e-6);
+        Check("100 °C = 212 °F", Math.Abs(Conv("temperature", "°C", "°F", 100) - 212) < 1e-6);
+        Check("0 K = -273.15 °C", Math.Abs(Conv("temperature", "K", "°C", 0) + 273.15) < 1e-6);
+
+        // 输入清洗与格式化
+        Check("换算输入会去掉逗号空格下划线",
+            Math.Abs(ClassSoftwareHub.Desktop.Services.UnitConversion.ParseInput("1,234 567_8") - 12345678) < 1e-9);
+        Check("非法输入返回 NaN",
+            double.IsNaN(ClassSoftwareHub.Desktop.Services.UnitConversion.ParseInput("abc")));
+        Check("0 格式化为 0", ClassSoftwareHub.Desktop.Services.UnitConversion.Format(0) == "0");
+        Check("极大值用科学计数法", ClassSoftwareHub.Desktop.Services.UnitConversion.Format(1e20).Contains("E"));
+    }
+
+    /// <summary>
+    /// 2026-12-06：逐行 diff 算法。钉住增/删/同的计数与顺序。
+    /// </summary>
+    private static void CheckTextDiff()
+    {
+        var r = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a\nb\nc", "a\nx\nc");
+        Check("diff：相同行数正确", r.Same == 2);
+        Check("diff：一增一删", r.Add == 1 && r.Del == 1);
+        Check("diff：顺序为先删后增",
+            r.Rows.Count == 4
+            && r.Rows[1].Kind == ClassSoftwareHub.Desktop.Services.TextDiff.RowKind.Del
+            && r.Rows[2].Kind == ClassSoftwareHub.Desktop.Services.TextDiff.RowKind.Add);
+
+        Check("diff：完全相同无增删",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("x\ny", "x\ny") is { Add: 0, Del: 0, Same: 2 });
+
+        Check("diff：纯新增",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("", "n1\nn2") is { Add: 2, Del: 0 });
+
+        Check("diff：纯删除",
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("o1\no2", "") is { Add: 0, Del: 2 });
+
+        // 忽略空白 / 大小写
+        var ci = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("ABC", "abc", ignoreCase: true);
+        Check("diff：忽略大小写视为相同", ci is { Add: 0, Del: 0, Same: 1 });
+        var isp = ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a  b", "a b", ignoreSpace: true);
+        Check("diff：忽略多余空白视为相同", isp is { Add: 0, Del: 0, Same: 1 });
+
+        // 末尾换行不额外算一行（与网页版口径一致）
+        Check("diff：末尾换行不新增空行",
+            ClassSoftwareHub.Desktop.Services.TextDiff.SplitLines("a\nb\n").Count == 2);
+
+        // 导出文本前缀
+        var plain = ClassSoftwareHub.Desktop.Services.TextDiff.ToPlainText(
+            ClassSoftwareHub.Desktop.Services.TextDiff.Compare("a", "b"));
+        Check("diff：导出文本带 +/- 前缀", plain.Contains("- a") && plain.Contains("+ b"));
     }
 }

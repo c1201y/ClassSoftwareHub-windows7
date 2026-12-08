@@ -1,0 +1,73 @@
+<platform:PageBase
+    x:Class="ClassSoftwareHub.Desktop.Pages.Tools.RegexToolPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+
+    <!-- 正则测试（对齐网页版 tools/RegexTool.vue，2026-12-05 移植）：
+         模式 + 标志 + 测试文本 → 匹配高亮 / 分组列表 / 替换预览。纯本地 .NET Regex。 -->
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="998*" MaxWidth="960" />
+            <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="1" Margin="24,14,24,20" RowDefinitions="Auto,Auto,Auto,Auto">
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="正则测试" FontSize="28" FontWeight="Bold" />
+                <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
+                           Text="实时匹配、分组与替换预览，支持常见标志位。" />
+            </StackPanel>
+
+            <!-- ① 模式 + 标志 + 文本 -->
+            <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="正则表达式" FontSize="13" FontWeight="Bold" />
+                    <TextBox x:Name="PatternBox" FontFamily="Consolas" Watermark="输入正则，如 \d+"
+                             TextChanged="Any_Changed" />
+                    <WrapPanel>
+                        <CheckBox x:Name="FlgG" Content="g 全局" IsChecked="True" Margin="0,0,14,0" Checked="Any_Changed" Unchecked="Any_Changed" />
+                        <CheckBox x:Name="FlgI" Content="i 忽略大小写" Margin="0,0,14,0" Checked="Any_Changed" Unchecked="Any_Changed" />
+                        <CheckBox x:Name="FlgM" Content="m 多行" Margin="0,0,14,0" Checked="Any_Changed" Unchecked="Any_Changed" />
+                        <CheckBox x:Name="FlgS" Content="s 单行(点匹配换行)" Checked="Any_Changed" Unchecked="Any_Changed" />
+                    </WrapPanel>
+                    <TextBlock x:Name="PatternStatus" FontSize="12" />
+                    <TextBox x:Name="TextBox_" Margin="0,6,0,0" AcceptsReturn="True" TextWrapping="Wrap" Height="150"
+                             FontFamily="Consolas" FontSize="13" Watermark="测试文本" TextChanged="Any_Changed" />
+                </StackPanel>
+            </Border>
+
+            <!-- ② 匹配结果 -->
+            <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="匹配结果" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" x:Name="MatchCount" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock x:Name="MatchList" FontFamily="Consolas" FontSize="12.5" TextWrapping="Wrap" MaxHeight="220" />
+                </StackPanel>
+            </Border>
+
+            <!-- ③ 替换 -->
+            <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Padding="16" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="替换" FontSize="13" FontWeight="Bold" />
+                    <TextBox x:Name="ReplBox" FontFamily="Consolas" Watermark="替换文本（支持 $1 分组引用）" TextChanged="Any_Changed" />
+                    <TextBlock Text="替换结果" FontSize="12" Opacity="0.6" Margin="0,4,0,0" />
+                    <TextBox x:Name="ReplOut" AcceptsReturn="True" TextWrapping="Wrap" Height="100"
+                             FontFamily="Consolas" FontSize="13" IsReadOnly="True" />
+                    <Button Content="复制替换结果" Click="CopyRepl_Click" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="Toast" Grid.Row="4" Margin="0,10,0,0" FontSize="12" Opacity="0.75" />
+        </Grid>
+    </Grid>
+</platform:PageBase>
