@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -146,7 +146,28 @@ public sealed partial class ToolPaletteWindow : Window
     {
         // 原版走 OverlappedPresenter.IsAlwaysOnTop；Avalonia 对应 Topmost
         if (_instance is { } w) w.Topmost = App.Settings.Current.PaletteOnTop;
+        // 置顶开着时，把浮窗也纳入统一的顶层校验（2026-12-06）：
+        //   光靠 Topmost 属性，被全屏游戏抢层后不会自己补回来。
+        ToolSidebarWindow.NotifyPaletteTopmostChanged();
     }
+
+    /// <summary>
+    /// 浮窗此刻是否需要参与顶层校验：实例存在、可见、且用户开了置顶。
+    /// 由 <see cref="ToolSidebarWindow"/> 的置顶校验循环调用。
+    /// </summary>
+    internal static bool WantsTopmostGuard
+        => _instance is { _visible: true } && App.Settings.Current.PaletteOnTop;
+
+    /// <summary>
+    /// 需要被顶层校验的浮窗句柄；不需要时返回 <see cref="IntPtr.Zero"/>。
+    ///
+    /// <para>
+    /// 2026-12-06：全屏游戏抢层后，光靠 Avalonia 的 <c>Topmost</c> 属性不会自己补回来。
+    /// 把浮窗也交给 <see cref="ToolSidebarWindow"/> 那套统一校验，跟侧边栏一起守。
+    /// </para>
+    /// </summary>
+    internal static IntPtr VisibleTopmostHwnd
+        => WantsTopmostGuard ? Platform.Backdrop.TryGetHwnd(_instance!) : IntPtr.Zero;
 
     // ── 窗口本身 ─────────────────────────────────────────────
 

@@ -232,6 +232,19 @@ internal static class NativeMethods
 
     internal const uint GW_OWNER = 4;
 
+    /// <summary>
+    /// <c>GetWindow</c> 的 uCmd：取 Z 序中**前一个**（更靠上层）的窗口句柄。
+    /// 返回 <see cref="IntPtr.Zero"/> 说明该窗口已经在 Z 序最前 —— 置顶校验靠它判断
+    /// 「我是不是真在最上面」（2026-12-06，用于修复全屏游戏抢层后不补置顶的问题）。
+    /// </summary>
+    internal const uint GW_HWNDPREV = 3;
+
+    /// <summary><c>GetSystemMetrics</c>：主显示器宽度（像素）。判断前台是否全屏时用。</summary>
+    internal const int SM_CXSCREEN = 0;
+
+    /// <summary><c>GetSystemMetrics</c>：主显示器高度（像素）。判断前台是否全屏时用。</summary>
+    internal const int SM_CYSCREEN = 1;
+
     /// <summary>最低 Win2000。查询/设置窗口矩形。</summary>
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
