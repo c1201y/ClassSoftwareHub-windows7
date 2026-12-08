@@ -149,6 +149,15 @@ public sealed class PptResumeService
         _ciWidgetTried = true;
         try
         {
+            // 2026-12-08：尊重「ClassIsland 联动方式」——
+            //   auto（默认）：发现就自动装；manual/off：启动时不主动动 ClassIsland 的文件。
+            var mode = App.Settings.Current.ClassIslandLinkMode;
+            if (mode is not ("auto" or null or ""))
+            {
+                AppLog.Info("classisland", "自动装插件跳过｜联动方式=" + mode);
+                return;
+            }
+
             if (ClassIslandLink.Detect().Found)
                 ClassIslandLink.EnsureCiWidget(out var msg);
         }

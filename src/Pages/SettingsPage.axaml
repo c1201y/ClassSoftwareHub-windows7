@@ -166,6 +166,37 @@
                     </views:SettingsCard>
                 </StackPanel>
 
+                <!-- ================= ClassIsland 联动 ================= -->
+                <!-- 2026-12-08（用户要求）：从「课件续页 → ClassIsland」页签移到这里。
+                     联动方式是新加的：决定 CSH 启动时要不要主动去动 ClassIsland 的文件。 -->
+                <TextBlock Text="ClassIsland 联动" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                <StackPanel Spacing="4">
+
+                    <views:SettingsCard x:Name="CiLinkCard"
+                                        Header="联动方式"
+                                        Description="自动：发现 ClassIsland 就装精简版插件并共用课件记录；手动：只在课件续页里点按钮时才动；关闭：完全不碰 ClassIsland 的文件。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE8A5;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="CiLinkModeCombo" MinWidth="220"
+                                  SelectionChanged="CiLinkMode_Changed">
+                            <ComboBoxItem Content="自动（推荐）" Tag="auto" />
+                            <ComboBoxItem Content="手动" Tag="manual" />
+                            <ComboBoxItem Content="关闭" Tag="off" />
+                        </ComboBox>
+                    </views:SettingsCard>
+
+                    <views:SettingsCard Header="ClassIsland 位置与插件"
+                                        Description="选择 ClassIsland.exe 所在文件夹、安装/更新精简版插件、打开共用记录。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE71D;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <Button x:Name="CiOpenPageButton" Content="打开课件续页设置"
+                                Click="CiOpenPage_Click" />
+                    </views:SettingsCard>
+
+                </StackPanel>
+
                 <!-- ================= 外观 ================= -->
                 <!-- 本文件原用 BodyStrongTextBlockStyle / CaptionTextBlockStyle（WinUI 样式键，FA 里没有）→ 已内联为 FontSize/FontWeight -->
                 <TextBlock Text="外观" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />

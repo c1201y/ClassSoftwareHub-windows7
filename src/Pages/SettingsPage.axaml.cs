@@ -126,6 +126,14 @@ public sealed partial class SettingsPage : PageBase
         };
         SyncBackdropImagePanel(s);
 
+        // ClassIsland 联动方式回填（2026-12-08）
+        CiLinkModeCombo.SelectedIndex = s.ClassIslandLinkMode switch
+        {
+            "manual" => 1,
+            "off" => 2,
+            _ => 0
+        };
+
         // Win7 / Win10 1803 以前都没有系统材质可上，实际效果是壁纸模糊（磨砂），说明写清楚免得误解。
         // 系统「透明效果」被关掉时同理：DWM 接受背板却一笔都不画，窗口只会透出清晰壁纸 ——
         // 这种环境会直接退纯色（不再拿磨砂顶替），这里必须点明去哪儿恢复。
@@ -455,8 +463,33 @@ public sealed partial class SettingsPage : PageBase
         App.MainWindow?.SetBackdrop(kind);
     }
 
-    private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// ClassIsland 联动方式（2026-12-08 随「ClassIsland 移到全局设置」新增）。
+    ///
+    /// <para>
+    /// auto = 启动时发现 ClassIsland 就自动装精简版插件并共用记录；
+    /// manual = 只在课件续页里手动点按钮时才动；
+    /// off = 完全不碰 ClassIsland 的文件。
+    /// </para>
+    /// <para>改完不需要重启：只有启动期的自动装那一处读它，手动操作不受影响。</para>
+    /// </summary>
+    private void CiLinkMode_Changed(object? sender, SelectionChangedEventArgs e)
     {
+        if (_loading) return;
+        if (CiLinkModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string mode) return;
+        App.Settings.Current.ClassIslandLinkMode = mode;
+        App.Settings.Save();
+        Core.AppLog.Info("classisland", "联动方式已改｜方式=" + mode);
+    }
+
+    /// <summary>「打开课件续页设置」：跳到课件续页页（详细的位置/插件/课表都在那里）。</summary>
+    private void CiOpenPage_Click(object? sender, RoutedEventArgs e)
+    {
+        try { App.MainWindow?.Shell.NavigateTo("ppt-resume"); }
+        catch (Exception ex) { Core.AppLog.Catch("classisland", "打开课件续页设置", ex, Core.LogLevel.Debug); }
+    }
+
+    private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)    {
         if (_loading) return;
         App.Settings.Current.AutoStart = AutoStartSwitch.IsChecked == true;
         App.Settings.Save();

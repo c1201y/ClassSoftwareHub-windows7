@@ -138,6 +138,17 @@ public sealed class AppSettings
     public string SidebarTopMostMode { get; set; } = "change";
 
     /// <summary>
+    /// ClassIsland 联动方式（2026-12-08，随「ClassIsland 移到全局设置」新增）。
+    /// <list type="bullet">
+    ///   <item><c>auto</c>（默认）：发现 ClassIsland 就自动装精简版插件、自动共用记录；</item>
+    ///   <item><c>manual</c>：只在设置页手动点按钮时装/改，启动时不主动动 ClassIsland；</item>
+    ///   <item><c>off</c>：完全关闭联动，CSH 不碰 ClassIsland 的任何文件。</item>
+    /// </list>
+    /// ⚠️ 这是**存档格式**的一部分，别随手改字面量。
+    /// </summary>
+    public string ClassIslandLinkMode { get; set; } = "auto";
+
+    /// <summary>
     /// **贴靠模式**下侧边栏贴哪条边：<c>left</c> | <c>right</c>，外加 <c>both</c>
     /// （= 左右两条同时显示，共用 <see cref="SidebarPosRatio"/> 所以上下位置天然联动）。
     /// ⚠️ 贴靠模式**只有左右两条边**（贴靠 = 左右模式）。
