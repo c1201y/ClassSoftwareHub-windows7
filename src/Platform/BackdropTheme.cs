@@ -95,6 +95,16 @@ public static class BackdropTheme
             //    这里在 ScalingChanged（覆盖改缩放、跨屏拖动）上做抖动合并的重钉：
             //    合并到一帧只重算一次，与 Present() 同一套幂等路径。
             try { win.ScalingChanged += (_, _) => ScheduleReassert(win); } catch { }
+
+            // 2026-12-08（用户：点一个按钮后 UI 就变回默认白底，点空白又恢复）：
+            //   触发者是**弹层**。点按钮打开 Flyout/菜单时，Avalonia 会建一个 PopupRoot 顶层窗口，
+            //   Win32 端会顺手把主窗口的逐像素 alpha 状态重置，ActualTransparencyLevel 退回 None ——
+            //   而本窗口是「内容 alpha 抠角」路线（材质=transparent），一退回 None 就露出窗口默认底色，
+            //   看上去就是「变回默认 UI 的白底」。关掉弹层（点空白）时又恢复。
+            //   所以在 Activated / Deactivated 上都补一发重钉：弹层开、关各一次，正好覆盖这个时序。
+            //   ScheduleReassert 本身有抖动合并 + 幂等判断，多调几次不会反复重绘。
+            try { win.Activated += (_, _) => ScheduleReassert(win); } catch { }
+            try { win.Deactivated += (_, _) => ScheduleReassert(win); } catch { }
         }
 
         return ApplyCore(win, state);
