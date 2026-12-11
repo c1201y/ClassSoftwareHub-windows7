@@ -1103,7 +1103,12 @@ public partial class App : Application
         // 按科目记下来。没有 PPT 在跑时只是一句进程检查，开销可以忽略。
         try
         {
-            Services.PptResumeService.Current.EnsureStarted();
+            // 2026-12-11：加总开关。以前这里无条件启动 —— worker / 钩子 / 希沃轮询 /
+            // 本机 API(47822) 一直跑，用户关不掉（老师报的「课件续页没法关闭」）。
+            if (Services.PptResumeService.Current.IsEnabledBySettings)
+                Services.PptResumeService.Current.EnsureStarted();
+            else
+                Core.AppLog.Info("ppt-resume", "课件续页已关闭｜跳过启动（设置里可重新开启）");
         }
         catch (Exception ex)
         {
