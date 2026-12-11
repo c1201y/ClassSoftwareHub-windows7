@@ -408,6 +408,16 @@
                             HorizontalAlignment="Center"
                             Margin="24,10,24,28">
 
+                    <!-- 2026-12-08（用户要求）：关闭按钮放在设置页**最上面**。
+                         点了退出「课件续页」这一页（回上一页，没上一页就回首页）。 -->
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                        <TextBlock Text="课件续页设置" FontSize="18" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1" x:Name="CloseSettingsButton" Content="关闭"
+                                Click="OnCloseSettingsClick" Padding="16,5"
+                                VerticalAlignment="Center" />
+                    </Grid>
+
                     <!-- 2026-12-11（老师报「课件续页没法关闭」）：总开关放在这一页最上面 ——
                          老师就是在「课件续页 → 设置」里找关掉的地方，开关必须在这儿。 -->
                     <ui:SettingsCard Header="启用课件续页"

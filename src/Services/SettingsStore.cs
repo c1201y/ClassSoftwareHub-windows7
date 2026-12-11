@@ -138,6 +138,16 @@ public sealed class AppSettings
     public string SidebarTopMostMode { get; set; } = "change";
 
     /// <summary>
+    /// ClassIsland 联动方式（2026-12-08，随「ClassIsland 移到全局设置」新增）。
+    /// <list type="bullet">
+    ///   <item><c>auto</c>（默认）：发现 ClassIsland 就自动装精简版插件、自动共用记录；</item>
+    ///   <item><c>manual</c>：只在设置页手动点按钮时装/改，启动时不主动动 ClassIsland；</item>
+    ///   <item><c>off</c>：完全关闭联动，CSH 不碰 ClassIsland 的任何文件。</item>
+    /// </list>
+    /// ⚠️ 这是**存档格式**的一部分，别随手改字面量。
+    /// </summary>
+    public string ClassIslandLinkMode { get; set; } = "auto";
+
     /// 是否启用「课件续页」（2026-12-11）。关掉后 CSH 启动时**完全不碰**这套东西：
     /// 不建 worker 线程、不装窗口钩子、不轮询希沃 MCP、不监听 127.0.0.1:47822 的本机 API，
     /// 也不会往 ClassIsland 装插件。

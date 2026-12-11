@@ -5,7 +5,8 @@
         x:Class="ClassSoftwareHub.Desktop.MainWindow"
         Title="ClassSoftwareHub"
         Width="1280" Height="820"
-        MinWidth="900" MinHeight="600">
+        MinWidth="900" MinHeight="600"
+        UseLayoutRounding="True">
 
     <Grid x:Name="RootGrid" Background="{x:Null}">
 

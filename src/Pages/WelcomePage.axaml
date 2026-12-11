@@ -54,12 +54,16 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <!--
           别用 Stretch + MaxWidth：触发上限时整列会右甩（左边空一大块）而变形。
-          这里用「三列 Grid：* / 960 / *」把内容钉在中间 960 宽，导航展开或收起都不动。
+          这里用「三列 Grid：* / N / *」把内容钉在中间固定宽，导航展开或收起都不动。
+
+          2026-12-08（用户：右边拉长一点）：内容列上限 960 → 1200。
+          2560 宽的显示器上 960 会在右侧空掉近四分之一屏，推荐应用那一排尤其明显。
+          仍保留上限（不铺满全宽）：太宽的长行反而不好读，1200 是常见的舒适上限。
         -->
         <Grid Margin="24,36,24,44">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*" />
-                <ColumnDefinition Width="998*" MaxWidth="960" />
+                <ColumnDefinition Width="998*" MaxWidth="1200" />
                 <ColumnDefinition Width="1*" />
             </Grid.ColumnDefinitions>
 
@@ -132,8 +136,11 @@
                             Background="Transparent" BorderThickness="0" Padding="8,2"
                             FontSize="13" Opacity="0.7" />
                 </StackPanel>
+                <!-- 2026-12-08：原来写死 MaxWidth=1280，比内容列（960）还宽，实际一直被内容列卡着；
+                     内容列已放宽到 1200，这里改成不再单独设上限，跟着内容列走，
+                     免得以后调内容列时又出现「视口被另一个更小的上限偷偷卡住」。 -->
                 <Border Grid.Row="1" x:Name="RecommendViewport" HorizontalAlignment="Stretch"
-                        MaxWidth="1280" VerticalAlignment="Top" Background="Transparent"
+                        VerticalAlignment="Top" Background="Transparent"
                         PointerWheelChanged="Recommend_Wheel"
                         PointerEntered="Recommend_PointerEntered" PointerExited="Recommend_PointerExited">
                     <Grid ColumnDefinitions="*,132">

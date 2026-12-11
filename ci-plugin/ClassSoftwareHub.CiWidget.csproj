@@ -10,12 +10,20 @@
     -->
 
     <PropertyGroup>
-        <TargetFramework>net8.0-windows</TargetFramework>
+        <!--
+            2026-12-08：改成多目标 —— ClassIsland 2.2+ 跑 net10，2.0/2.1 跑 net8。
+            用户要求「net8 和 net10 都带」，所以两种都要产出一个 cipx。
+
+            ⚠️ 构建 net10 目标需要 .NET 10 SDK；只有 .NET 8 SDK 时请指定
+               -p:TargetFrameworks=net8.0-windows 只编 net8 那份。
+        -->
+        <TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <EnableDynamicLoading>true</EnableDynamicLoading>
         <AssemblyName>ClassSoftwareHub.CiWidget</AssemblyName>
         <RootNamespace>ClassSoftwareHub.CiWidget</RootNamespace>
+        <!-- CI 2.x（Avalonia）用的 SDK -->
         <ClassIslandPluginSdkVersion>2.1.0.1</ClassIslandPluginSdkVersion>
     </PropertyGroup>
 

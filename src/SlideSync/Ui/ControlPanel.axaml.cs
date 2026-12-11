@@ -117,6 +117,24 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             _masterReady = true;
 
             AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
+
+            // 排障（2026-12-08）：用户报「设置页按钮大多不生效」。
+            // 在面板级挂一个冒泡的 Click 监听，把每一次按钮点击都记下来 ——
+            //   有这条日志 = 点击到了面板、handler 该被调；
+            //   没有 = 点击压根没进来（被遮挡 / 窗口不是前台 / 控件不在命中测试树里）。
+            // ⚠️ 用 handledEventsToo:true，免得别的处理程序把事件标记成已处理导致漏记。
+            AddHandler(Button.ClickEvent, (_, e) =>
+            {
+                try
+                {
+                    var src = e.Source as Button;
+                    var id = src?.Name ?? "";
+                    var txt = src?.Content as string ?? src?.Content?.ToString() ?? "";
+                    Log("click: " + (id.Length > 0 ? id + "/" : "") + txt);
+                }
+                catch { }
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
+
             AttachedToVisualTree += OnAttached;
             DetachedFromVisualTree += OnDetached;
 
@@ -173,12 +191,54 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             ApplyPanelBackground();
         }
 
-        /// <summary>「外观已并入全局设置」那个按钮：跳到 设置 → 外观 分组。</summary>
-        private void OnOpenGlobalAppearance(object? sender, RoutedEventArgs e)
+        /// <summary>
+        /// 设置页最上面那颗「关闭」：退出课件续页这一页。
+        ///
+        /// <para>2026-12-08（用户要求：新增关闭按钮，放设置页最上面）。</para>
+        /// <para>
+        /// 面板有两种存在形态：嵌在 CSH 的页面里（_embedded），或独立窗口（插件宿主里）。
+        /// 嵌入时让主界面回上一页；独立窗口时把自己的窗口关掉。
+        /// </para>
+        /// </summary>
+        void OnCloseSettingsClick(object? sender, RoutedEventArgs e)
         {
             try
             {
-                App.MainWindow?.Shell.NavigateToSettings("appearance");
+                if (_embedded)
+                {
+                    var shell = App.MainWindow?.Shell;
+                    if (shell is null) { ShowHint("主窗口还没准备好"); return; }
+                    shell.GoBackOrHome();
+                    return;
+                }
+
+                // 独立窗口形态：关掉承载它的窗口（面板不是 Window，往上找 TopLevel 再关）。
+                if (TopLevel.GetTopLevel(this) is Window win) win.Close();
+            }
+            catch (Exception ex)
+            {
+                try { Core.AppLog.Catch("ppt-resume", "关闭课件续页设置页", ex, Core.LogLevel.Debug); } catch { }
+            }
+        }
+
+        /// <summary>「外观已并入全局设置」那个按钮：跳到 设置 → 外观 分组。</summary>
+        private void OnOpenGlobalAppearance(object? sender, RoutedEventArgs e)        {
+            try
+            {
+                // 排障（2026-12-08）：用户报「设置页按钮大多不生效」。这条日志用来区分
+                //   ① 点击压根没进来（handler 没挂上 / 被别的东西挡住）
+                //   ② 进来了但 MainWindow 为空（启动早期 / 托盘态窗口已销毁）
+                //   ③ 进来了、也跳了，但目标页没切到对应分区
+                var mw = App.MainWindow;
+                Core.AppLog.Info("ppt-resume",
+                    "设置页按钮｜项=打开全局外观｜MainWindow=" + (mw is null ? "null" : "ok")
+                    + "｜Shell=" + (mw?.Shell is null ? "null" : "ok"));
+                if (mw is null)
+                {
+                    ShowHint("主窗口还没准备好，稍后再试");
+                    return;
+                }
+                mw.Shell.NavigateToSettings("appearance");
             }
             catch (Exception ex)
             {
@@ -979,7 +1039,29 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             var top = TopLevel.GetTopLevel(this);
             if (top?.StorageProvider == null)
             {
-                ShowHint("导出失败：拿不到文件对话框");
+                // 2026-12-08：文件对话框拿不到时不再「点了没反应」。
+                // 退回固定目录（设置目录）落一份，并把完整路径写到提示行 ——
+                // 老师至少能拿到文件，而不是以为按钮坏了。
+                // 用户报「设置页按钮大多不生效」，导出/导入两个按钮正是这种情况。
+                Log("export: top=" + (top is null ? "null" : top.GetType().Name) + " provider=null");
+                var fallback = SettingsTransfer.SuggestedFileName(DateTime.Now);
+                // DataFolder 由服务在启动时写进来（台账目录）；万一还没写，退回用户目录下的固定位置。
+                var dir2 = string.IsNullOrWhiteSpace(settings.DataFolder)
+                    ? System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "ClassSoftwareHub", "slidesync")
+                    : settings.DataFolder;
+                var path2 = System.IO.Path.Combine(dir2, fallback);
+                try
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path2)!);
+                    File.WriteAllText(path2, json, new UTF8Encoding(false));
+                    ShowHint("文件对话框不可用，已导出到 " + path2);
+                }
+                catch (Exception ex2)
+                {
+                    ShowHint("导出失败：" + ex2.Message);
+                }
                 return;
             }
             var file = await top.StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
@@ -1331,6 +1413,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
                 if (sender is Button b && b.Tag is SubjectFolder folder)
                 {
                     settings.SubjectFolders.Remove(folder);
+                    // 2026-12-08 修：删完必须重建列表，否则界面上那一行还在 ——
+                    // 用户看到的就是「点了删除没反应」（用户报「设置页按钮大多不生效」）。
+                    RefreshSubjectsSafe();
                 }
             }
             catch { }
@@ -1356,6 +1441,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
                 if (sender is Button b && b.Tag is SubjectColor color)
                 {
                     settings.SubjectColors.Remove(color);
+                    // 2026-12-08 修：同 OnRemoveSubjectFolder —— 删完不重建，界面上那行还留着，
+                    // 用户以为按钮没生效。
+                    RefreshSubjectsSafe();
                 }
             }
             catch { }

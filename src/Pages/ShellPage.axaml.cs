@@ -1159,6 +1159,17 @@ public sealed partial class ShellPage : PageBase
     }
 
     /// <summary>
+    /// 返回上一页（2026-12-08）。给工具页里的「关闭」按钮用 ——
+    /// 那些页是嵌在 ContentFrame 里的，自己没法直接退回去。
+    /// 没有上一页时回首页兜底，避免按钮点了没反应。
+    /// </summary>
+    public void GoBackOrHome()
+    {
+        if (ContentFrame.CanGoBack) ContentFrame.GoBack();
+        else NavigateTo("home");
+    }
+
+    /// <summary>
     /// 从外部（首页卡片等）进「实验性功能」：切到总览页，并把分组展开。
     /// 展开这一步是给"从外面跳进来"补的 —— 不然看不出这一组里还有子项。
     /// ⚠️ 在导航栏里点父项那条路**不走它**：那种情况 NavigationView 自己会 toggle 展开/收起。
@@ -1173,8 +1184,7 @@ public sealed partial class ShellPage : PageBase
     /// 从外部（首页卡片等）进「内置工具」：切到工具索引页，并把分组展开。
     /// 与 <see cref="NavigateToExperimental"/> 对称 —— 从外面跳进来时看不出这一组还有子项。
     /// </summary>
-    public void NavigateToTools()
-    {
+    public void NavigateToTools()    {
         NavigateTo("tools-classroom");
         ClassroomToolsNav.IsExpanded = true;
     }

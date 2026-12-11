@@ -2,7 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fa="using:FluentAvalonia.UI.Controls"
         x:Class="ClassSoftwareHub.Desktop.Views.ToolSidebarWindow"
-        SystemDecorations="None" ShowInTaskbar="False" CanResize="False" Topmost="False">
+        SystemDecorations="None" ShowInTaskbar="False" CanResize="False" Topmost="False"
+        UseLayoutRounding="True">
 
     <!--
       屏幕边缘侧边栏：贴在屏幕的某一条边上（上下左右都能放）。
