@@ -167,6 +167,19 @@ public sealed class PptResumeService
         }
     }
 
+    /// <summary>
+    /// 设置里是否开着「课件续页」（2026-12-11）。启动时用它决定要不要整块拉起来。
+    /// 读不到设置时按「开」处理 —— 老用户升级上来不会因为读不到就突然失去功能。
+    /// </summary>
+    public bool IsEnabledBySettings
+    {
+        get
+        {
+            try { return App.Settings.Current.PptResumeEnabled; }
+            catch { return true; }
+        }
+    }
+
     public void EnsureStarted()
     {
         EnsureCiWidgetOnce();

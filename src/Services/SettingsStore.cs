@@ -148,6 +148,13 @@ public sealed class AppSettings
     /// </summary>
     public string ClassIslandLinkMode { get; set; } = "auto";
 
+    /// 是否启用「课件续页」（2026-12-11）。关掉后 CSH 启动时**完全不碰**这套东西：
+    /// 不建 worker 线程、不装窗口钩子、不轮询希沃 MCP、不监听 127.0.0.1:47822 的本机 API，
+    /// 也不会往 ClassIsland 装插件。
+    /// <para>以前这里是硬编码无条件的，用户没法关 —— 老师报的「课件续页没法关闭」就是指这个。</para>
+    /// </summary>
+    public bool PptResumeEnabled { get; set; } = true;
+
     /// <summary>
     /// **贴靠模式**下侧边栏贴哪条边：<c>left</c> | <c>right</c>，外加 <c>both</c>
     /// （= 左右两条同时显示，共用 <see cref="SidebarPosRatio"/> 所以上下位置天然联动）。

@@ -418,6 +418,17 @@
                                 VerticalAlignment="Center" />
                     </Grid>
 
+                    <!-- 2026-12-11（老师报「课件续页没法关闭」）：总开关放在这一页最上面 ——
+                         老师就是在「课件续页 → 设置」里找关掉的地方，开关必须在这儿。 -->
+                    <ui:SettingsCard Header="启用课件续页"
+                                               Description="关掉后完全不工作：不轮询 PowerPoint、不显示悬浮卡片、不开本机接口(127.0.0.1:47822)、不写台账。改完立即生效。">
+                        <ui:SettingsCard.Footer>
+                            <ToggleSwitch x:Name="MasterEnableSwitch"
+                                          VerticalAlignment="Center"
+                                          IsCheckedChanged="OnMasterEnabledChanged" />
+                        </ui:SettingsCard.Footer>
+                    </ui:SettingsCard>
+
                     <TextBlock Classes="settings-group" Text="配置文件" />
 
                     <ui:SettingsCard Header="导出 / 导入配置"

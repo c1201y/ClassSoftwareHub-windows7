@@ -126,6 +126,9 @@ public sealed partial class SettingsPage : PageBase
         };
         SyncBackdropImagePanel(s);
 
+        // 课件续页总开关回填（2026-12-11）
+        PptResumeSwitch.IsChecked = s.PptResumeEnabled;
+
         // ClassIsland 联动方式回填（2026-12-08）
         CiLinkModeCombo.SelectedIndex = s.ClassIslandLinkMode switch
         {
@@ -482,6 +485,29 @@ public sealed partial class SettingsPage : PageBase
         Core.AppLog.Info("classisland", "联动方式已改｜方式=" + mode);
     }
 
+    /// <summary>
+    /// 课件续页总开关（2026-12-11）。老师报「课件续页没法关闭」——
+    /// 以前 App 启动时无条件拉起整个服务，用户没有任何开关。
+    /// <para>打开 → 立即 EnsureStarted；关闭 → 立即 Shutdown（停 worker/钩子/轮询/API，释放卡片与面板）。</para>
+    /// </summary>
+    private void PptResume_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = PptResumeSwitch.IsChecked == true;
+        App.Settings.Current.PptResumeEnabled = on;
+        App.Settings.Save();
+        try
+        {
+            if (on) Services.PptResumeService.Current.EnsureStarted();
+            else Services.PptResumeService.Current.Shutdown();
+            Core.AppLog.Info("ppt-resume", "总开关｜启用=" + on);
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("ppt-resume", "切换课件续页开关", ex);
+        }
+    }
+
     /// <summary>「打开课件续页设置」：跳到课件续页页（详细的位置/插件/课表都在那里）。</summary>
     private void CiOpenPage_Click(object? sender, RoutedEventArgs e)
     {
@@ -489,7 +515,8 @@ public sealed partial class SettingsPage : PageBase
         catch (Exception ex) { Core.AppLog.Catch("classisland", "打开课件续页设置", ex, Core.LogLevel.Debug); }
     }
 
-    private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)    {
+    private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)
+    {
         if (_loading) return;
         App.Settings.Current.AutoStart = AutoStartSwitch.IsChecked == true;
         App.Settings.Save();

@@ -166,6 +166,27 @@
                     </views:SettingsCard>
                 </StackPanel>
 
+
+                <!-- ================= 课件续页 ================= -->
+                <!-- 2026-12-11（老师报「课件续页没法关闭」）：以前没有总开关，
+                     App 启动时无条件拉起 PptResumeService —— worker / 钩子 /
+                     希沃轮询 / 本机 API(47822) 一直在跑，用户关不掉。 -->
+                <TextBlock Text="课件续页" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
+                <StackPanel Spacing="4">
+
+                    <views:SettingsCard x:Name="PptResumeCard"
+                                        Header="启用课件续页"
+                                        Description="关掉后完全不启动：不轮询 PowerPoint、不装窗口钩子、不开本机接口(127.0.0.1:47822)、也不会往 ClassIsland 装插件。改完立即生效。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE8A5;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="PptResumeSwitch"
+                                      VerticalAlignment="Center"
+                                      IsCheckedChanged="PptResume_Changed" />
+                    </views:SettingsCard>
+
+                </StackPanel>
+
                 <!-- ================= ClassIsland 联动 ================= -->
                 <!-- 2026-12-08（用户要求）：从「课件续页 → ClassIsland」页签移到这里。
                      联动方式是新加的：决定 CSH 启动时要不要主动去动 ClassIsland 的文件。 -->
@@ -196,7 +217,6 @@
                     </views:SettingsCard>
 
                 </StackPanel>
-
                 <!-- ================= 外观 ================= -->
                 <!-- 本文件原用 BodyStrongTextBlockStyle / CaptionTextBlockStyle（WinUI 样式键，FA 里没有）→ 已内联为 FontSize/FontWeight -->
                 <TextBlock Text="外观" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />

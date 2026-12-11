@@ -112,6 +112,10 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             OpenFolderButton.IsEnabled = false;
             PreviewCardButton.IsEnabled = service != null;
 
+            // 总开关初值（2026-12-11）：读 CSH 的全局设置。
+            try { MasterEnableSwitch.IsChecked = App.Settings.Current.PptResumeEnabled; } catch { }
+            _masterReady = true;
+
             AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
 
             // 排障（2026-12-08）：用户报「设置页按钮大多不生效」。
@@ -176,6 +180,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
         /// 别处页面都是"背景图/亚克力 + 半透明卡片"，这里再铺一层白就成了另一种世界。
         /// </summary>
         private bool _embedded;
+
+    /// <summary>总开关初值回填期间为 false，避免构造时误触发启停（2026-12-11）。</summary>
+    private bool _masterReady;
 
         internal void SetEmbedded(bool on)
         {
@@ -986,6 +993,38 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
     }
 
     // ---- 配置导入 / 导出（只含设置，不含台账） ----
+
+    /// <summary>
+    /// 课件续页总开关（2026-12-11）。老师报「课件续页没法关闭」——
+    /// 以前 App 启动时无条件拉起整个服务，用户没有任何开关。
+    ///
+    /// <para>关掉时不在这个 handler 里直接 Shutdown —— 那会在面板自己的 UI 线程上
+    /// 释放在用的服务资源。先落盘设置，再用 Dispatcher.Post 排到下一轮消息循环执行启停。</para>
+    /// </summary>
+    void OnMasterEnabledChanged(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!_masterReady) return;
+            bool on = MasterEnableSwitch.IsChecked == true;
+            try { App.Settings.Current.PptResumeEnabled = on; App.Settings.Save(); } catch { }
+            Log("master switch -> " + on);
+
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (on) service?.EnsureStarted();
+                    else service?.Shutdown();
+                }
+                catch (Exception ex)
+                {
+                    try { Core.AppLog.Catch("ppt-resume", "切换课件续页总开关", ex); } catch { }
+                }
+            });
+        }
+        catch { }
+    }
 
     async void OnExportSettingsClick(object? sender, RoutedEventArgs e)
     {
