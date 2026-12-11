@@ -126,6 +126,9 @@ public sealed partial class SettingsPage : PageBase
         };
         SyncBackdropImagePanel(s);
 
+        // 课件续页总开关回填（2026-12-11）
+        PptResumeSwitch.IsChecked = s.PptResumeEnabled;
+
         // Win7 / Win10 1803 以前都没有系统材质可上，实际效果是壁纸模糊（磨砂），说明写清楚免得误解。
         // 系统「透明效果」被关掉时同理：DWM 接受背板却一笔都不画，窗口只会透出清晰壁纸 ——
         // 这种环境会直接退纯色（不再拿磨砂顶替），这里必须点明去哪儿恢复。
@@ -453,6 +456,29 @@ public sealed partial class SettingsPage : PageBase
             Platform.BackdropImage.Invalidate();
 
         App.MainWindow?.SetBackdrop(kind);
+    }
+
+    /// <summary>
+    /// 课件续页总开关（2026-12-11）。老师报「课件续页没法关闭」——
+    /// 以前 App 启动时无条件拉起整个服务，用户没有任何开关。
+    /// <para>打开 → 立即 EnsureStarted；关闭 → 立即 Shutdown（停 worker/钩子/轮询/API，释放卡片与面板）。</para>
+    /// </summary>
+    private void PptResume_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = PptResumeSwitch.IsChecked == true;
+        App.Settings.Current.PptResumeEnabled = on;
+        App.Settings.Save();
+        try
+        {
+            if (on) Services.PptResumeService.Current.EnsureStarted();
+            else Services.PptResumeService.Current.Shutdown();
+            Core.AppLog.Info("ppt-resume", "总开关｜启用=" + on);
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("ppt-resume", "切换课件续页开关", ex);
+        }
     }
 
     private void AutoStartSwitch_Toggled(object? sender, RoutedEventArgs e)
