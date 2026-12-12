@@ -76,7 +76,13 @@ public static class MemoryTrimmer
 
     private const int CooldownSoftMs = 30000;
     private const int CooldownHardMs = 10000;
-    private const int CooldownHiddenMs = 4000;
+    /// <summary>回收冷却（不可见态）。⛔ 必须明显大于 <see cref="PollMs"/>，否则等于"每拍必收"。</summary>
+    /// <remarks>
+    /// 2026-12-08：原来是 4000（小于 PollMs=5000），于是托盘态下每 5 秒一定回收一次 ——
+    /// 每小时 720 次 Gen2 GC + EmptyWorkingSet。提到 60 秒后变成每小时最多 60 次，
+    /// 且下面还加了水位前置条件，正常情况（工作集没过软水位）一次都不会收。
+    /// </remarks>
+    private const int CooldownHiddenMs = 60000;
 
     /// <summary>巡检间隔。</summary>
     private const int PollMs = 5000;
@@ -189,7 +195,18 @@ public static class MemoryTrimmer
             //     现在：**只在刚切到不可见时记一条**（那是"什么时候开始看不见"的锚点），
             //     之后照常回收但日志静默；等回到可见再汇总记一次次数。
             //     ⚠️ 回收本身一次都没少 —— 静默的只是日志。
-            if (!_hiddenTrimActive)
+            //
+            // ⛔⛔⛔ 2026-12-08（性能，实测）：这条分支原来**不看水位**，只要窗口不可见就收，
+            //     而 CooldownHiddenMs=4000 比巡检间隔 PollMs=5000 还短 ⇒ 等于**每 5 秒必收一次**。
+            //     即：应用收进托盘（教室机上整天就是这个状态）时，
+            //       每分钟 12 次、每小时 720 次、一个上午约 3000 次
+            //       "两次阻塞式 Gen2 GC + WaitForPendingFinalizers + EmptyWorkingSet"。
+            //     危害不只是白烧 CPU：EmptyWorkingSet 会把 Avalonia / Skia 刚画好的页、
+            //     字形缓存整个换出去，下一次重绘全靠**硬缺页从磁盘重新读**。
+            //     在机械盘教室机上，这正是"用着用着就卡了"的成因。
+            //     处置：窗口不可见这条路也**必须先过水位**，并且把冷却拉长到 60 秒；
+            //     托盘态下真正需要回收时（工作集涨过软水位）依然会收，只是不再无脑每 5 秒收一次。
+            if (ws >= _softFloor && !_hiddenTrimActive)
             {
                 if (Run("窗口不可见", CooldownHiddenMs))
                 {
@@ -197,7 +214,7 @@ public static class MemoryTrimmer
                     _hiddenQuietCount = 0;
                 }
             }
-            else if (Run("窗口不可见", CooldownHiddenMs, quiet: true))
+            else if (ws >= _softFloor && Run("窗口不可见", CooldownHiddenMs, quiet: true))
             {
                 _hiddenQuietCount++;
             }
@@ -316,8 +333,15 @@ public static class MemoryTrimmer
             var wsBefore = CurrentWorkingSet();
             var before = GC.GetTotalMemory(false);
 
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
-            GC.WaitForPendingFinalizers();
+            // ⛔ 只收一次，不要收两次，也不要等终结器。
+            //
+            //   2026-12-08（性能）：原来这里是
+            //        GC.Collect(...) → GC.WaitForPendingFinalizers() → GC.Collect(...)
+            //   WaitForPendingFinalizers 会**阻塞当前线程直到所有终结器跑完**，
+            //   而教室机上常见的终结器（上一轮的 Bitmap / WebView2 / COM RCW）可能要几十上百毫秒。
+            //   第二次 GC 是为第一次没能回收的对象补一刀 —— 但那部分恰恰是终结器队列里的东西，
+            //   阻塞等完再收的收益远小于它带来的停顿，而且这条路径在托盘态下本来就已降到低频。
+            //   现在收一次、不等终结器：托管堆该收的照样收，工作集交给下面的 EmptyWorkingSet。
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
 
             var after = GC.GetTotalMemory(false);
@@ -427,11 +451,10 @@ public static class MemoryTrimmer
     /// <summary>进程当前工作集（64 位）。读不到返回 0 —— 调用方按"低于水位"处理即可。</summary>
     private static long CurrentWorkingSet()
     {
-        try
-        {
-            using var self = Process.GetCurrentProcess();
-            return self.WorkingSet64;
-        }
+        // ⚠️ 用 Environment.WorkingSet 而不是 Process.GetCurrentProcess().WorkingSet64：
+        //    后者每次都要 OpenProcess 自己的句柄再 Dispose，而本方法是 5 秒一次的巡检热路径。
+        //    Environment.WorkingSet 是同一份数据的托管读取，零句柄、零分配。
+        try { return Environment.WorkingSet; }
         catch { return 0; }
     }
 

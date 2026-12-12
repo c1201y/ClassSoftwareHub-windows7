@@ -1398,6 +1398,31 @@ public sealed partial class HubAiPage : PageBase
 
     private async Task SendAsync()
     {
+        // ⛔ 五个调用点都是 `_ = SendAsync()` / `Post(() => _ = SendAsync())` 这种
+        //    不管结果的形式。这个方法体里 AiModelStore.Active、MachineProbe.CollectAsync、
+        //    LoadTools、rt.Start 全都没兜 —— 一旦抛，任务异常没人观察（日志里什么都没有），
+        //    而且 _busy 会一直停 true，输入框此后再也发不出去，只能重开页面。
+        //    在入口兜住，异常至少能落进日志、界面也能恢复。
+        try
+        {
+            await SendCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Exception("hubai", ex, "发送消息");
+            AddNotice("发送失败：" + ex.Message);
+        }
+        finally
+        {
+            // 走 SetBusy 而不是直接写 _busy —— 它同时要把输入框解锁、
+            // 把「停止」换回「发送」、清掉「正在思考」状态。只置 _busy=false 的话
+            // 界面会停在"停止"姿态且输入框一直禁用，等于没恢复。
+            SetBusy(false);
+        }
+    }
+
+    private async Task SendCoreAsync()
+    {
         var text = HubAiInput.Text?.Trim();
         if (string.IsNullOrEmpty(text)) return;
 

@@ -1962,6 +1962,17 @@ public sealed partial class MainWindow : Window
             // ⛔ 初次配置期间先不摆：向导是那时唯一的窗口，侧边栏压上来会抢镜；
             //    向导收尾时 WelcomeWindow.ApplySettings 会按用户刚选的值把它摆出来。
             ProbeStep("两个托盘图标 Setup 完成", swTray.ElapsedMilliseconds);
+
+            //
+            // ⛔⛔ 2026-12-10：**这里试过把侧边栏推迟到首帧之后再建，已回退。**
+            //    动机是对的：它确实占掉构造函数 1.5~1.7 秒（建的是第二个完整顶层窗口）。
+            //    但实测三次，推迟后「主窗口首帧」只提前了约 1 秒，而**侧边栏自己晚出现 5.5 秒**——
+            //    因为首帧之后 UI 线程立刻被更新检查 / 条款拉取 / 内容同步 / 希沃探测占满，
+            //    250ms 的定时器回调排不进去（试过 Background 优先级，更糟，6.3 秒）。
+            //    净效果是"主界面早一秒，侧边栏晚五秒"，整体体验更差，所以退回原位：
+            //    侧边栏跟主窗口一起在首帧前就绪，用户打开就是完整的。
+            //    ⚠️ 真要再优化这一段，必须先解决"首帧后 UI 线程被启动任务占满"这个前提，
+            //       而不是单独把侧边栏往后挪。
             if (!App.ShellDeferredForOobe)
             {
                 var swSidebar = System.Diagnostics.Stopwatch.StartNew();
@@ -2638,6 +2649,24 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public async void DownloadFile(string? url, string? suggestedName = null,
         DownloadRoute route = DownloadRoute.Setting, string? directory = null)
+    {
+        // ⛔ async void 里逃逸的异常**不会被调用方接住**：Release 下被全局兜底吞掉并把界面
+        //    永久卡住（进度卡片停在 100%、按钮禁用、也不弹完成框），DEBUG 下直接带走进程。
+        //    下载是这个程序最常用的动作，而它后面 2649 / 2658 / 2676 三个 ShowAsync 全都
+        //    没兜 —— 更常见的是主窗口收进托盘时 ContentDialog 找不到宿主直接抛。
+        //    所以整段包一层，一次兜到底。
+        try
+        {
+            await DownloadFileCoreAsync(url, suggestedName, route, directory);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Exception("download", ex, "下载流程收尾");
+        }
+    }
+
+    private async Task DownloadFileCoreAsync(string? url, string? suggestedName,
+        DownloadRoute route, string? directory)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
 

@@ -364,27 +364,79 @@ namespace ClassSoftwareHub.Desktop.SlideSync
 
             uint pid;
             GetWindowThreadProcessId(h, out pid);
-            try
+
+            // ⛔⛔ 进程名必须走**缓存**，绝不能每个窗口都 Process.GetProcessById。
+            //
+            //   实测账（2026-12-08 本机）：SessionEngine 每 250ms 走一步，每步都调 SuiteOnScreen()，
+            //   而它对**每一个可见顶层窗口**都构造一次 Process 对象 → OpenProcess + 查映像名 + Dispose。
+            //   一台教室机 50~80 个可见窗口时 = 每拍 50~80 次跨进程句柄操作，4 拍/秒
+            //   ≈ 每秒 200~300 次、每小时约 100 万次。实测单这一条就吃掉约半个核心
+            //   （线程 CPU 25 秒里 13.4 秒），而且**根本不需要**：同一个 pid 的进程名一分钟内不会变。
+            //   下面的字典把"pid → 进程名"记下来，TTL 5 秒；窗口查不到才补一次。
+            //   这也顺手解决了 Process 对象每次构造带来的 GC 压力（每拍几十个临时对象）。
+            string name;
+            if (!TryGetProcessNameCached(pid, out name)) return false;
+
+            if (name.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("wpp", StringComparison.OrdinalIgnoreCase)) return true;
+            // 2026-10-17：wps.exe 是新版 WPS 的真正窗口宿主（WPS 文字/表格也在里面）。
+            // 只有类名是我们认得的 WPS Qt 主框架时才算它是"演示窗口"——判错的代价只是卡片
+            // 多显示一句"正在识别课件…"，判漏的代价是老师开着课件插件却毫不知情。
+            if (name.Equals("wps", StringComparison.OrdinalIgnoreCase))
             {
-                // 2026-10-16：这个 Process 以前不 Dispose —— 调度器每 2 秒问一次"桌面上有没有演示窗口"，
-                // 一上午就能漏掉几千个句柄。用户反馈用久了 WPS 关不干净，顺手一起收掉。
-                using (var p = System.Diagnostics.Process.GetProcessById((int)pid))
+                for (int i = 0; i < SuiteQtFrameClasses.Length; i++)
+                    if (string.Equals(cls, SuiteQtFrameClasses[i], StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>pid → 进程名（大小写无关），带 5 秒 TTL。见 <see cref="IsSuiteFrame"/> 里为什么必须有它。</summary>
+        /// <remarks>
+        /// ⚠️ 用锁而不是 <see cref="System.Collections.Concurrent.ConcurrentDictionary{TKey,TValue}"/>：
+        ///    这张表很小（几十项），命中路径只读一次，锁的代价远低于每次分配 ConcurrentDictionary 的节点。
+        /// ⚠️ 表的容量也要有上限：pid 会不断新建（每开一个程序就一个新 pid），无上限的话
+        ///    一整天下来这张表能涨到上万项。超了就整体清空 —— 清空的代价只是下一次重建，
+        ///    比"慢慢泄漏到几 MB"划算得多。
+        /// </remarks>
+        static readonly Dictionary<uint, (string Name, DateTime At)> ProcNameCache = new();
+        const int ProcNameCacheTtlMs = 5000;
+        const int ProcNameCacheMax = 512;
+
+        static bool TryGetProcessNameCached(uint pid, out string name)
+        {
+            name = "";
+            if (pid == 0) return false;
+
+            lock (ProcNameCache)
+            {
+                if (ProcNameCache.TryGetValue(pid, out var hit)
+                    && (DateTime.UtcNow - hit.At).TotalMilliseconds < ProcNameCacheTtlMs)
                 {
-                    string n = p.ProcessName;
-                    if (n.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase)
-                        || n.Equals("wpp", StringComparison.OrdinalIgnoreCase)) return true;
-                    // 2026-10-17：wps.exe 是新版 WPS 的真正窗口宿主（WPS 文字/表格也在里面）。
-                    // 只有类名是我们认得的 WPS Qt 主框架时才算它是"演示窗口"——判错的代价只是卡片
-                    // 多显示一句"正在识别课件…"，判漏的代价是老师开着课件插件却毫不知情。
-                    if (n.Equals("wps", StringComparison.OrdinalIgnoreCase))
-                    {
-                        for (int i = 0; i < SuiteQtFrameClasses.Length; i++)
-                            if (string.Equals(cls, SuiteQtFrameClasses[i], StringComparison.Ordinal)) return true;
-                    }
-                    return false;
+                    // 命中缓存：查不到（空串）也是一种结论，TTL 内不再重查
+                    name = hit.Name;
+                    return name.Length > 0;
                 }
             }
-            catch { return false; }
+
+            string resolved;
+            try
+            {
+                using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+                resolved = p.ProcessName ?? "";
+            }
+            catch
+            {
+                resolved = "";   // 进程已经退出 / 权限不够：记成空串，TTL 内不再重查
+            }
+
+            lock (ProcNameCache)
+            {
+                if (ProcNameCache.Count >= ProcNameCacheMax) ProcNameCache.Clear();
+                ProcNameCache[pid] = (resolved, DateTime.UtcNow);
+            }
+
+            name = resolved;
+            return resolved.Length > 0;
         }
 
         /// <summary>

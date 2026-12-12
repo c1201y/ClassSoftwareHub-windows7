@@ -161,17 +161,44 @@ internal static class NativeMethodsEx
     /// <summary>必须用 W 版导出名：64 位 user32 **没有** 裸露的 <c>GetWindowLongPtr</c>，
     /// 只有 <c>GetWindowLongPtrW</c> / <c>...A</c>。</summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-    internal static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
+    private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-    internal static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+    private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     /// <summary>32 位进程下的对应导出。</summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
-    internal static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
+    private static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
-    internal static extern int SetWindowLongW(IntPtr hWnd, int nIndex, int dwNewLong);
+    private static extern int SetWindowLongW(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    /// <summary>
+    /// 读写窗口样式/扩展样式，按进程位宽路由到正确的 user32 导出。
+    ///
+    /// <para>
+    /// ⛔⛔ <b>业务代码一律调这两个，不要直接调上面的 <c>*LongPtrW</c>。</b>
+    /// 32 位（SysWOW64）的 user32 导出表里<b>根本没有</b> <c>GetWindowLongPtrW</c> /
+    /// <c>SetWindowLongPtrW</c> —— 只有 <c>GetWindowLongW</c> / <c>SetWindowLongW</c>。
+    /// 本工程 `Platforms=x64;x86` 且 `RuntimeIdentifiers=win-x64;win-x86`，
+    /// 也就是说 win-x86 包是**真会发出去的**；直接调 PtrW 版在 32 位包上会抛
+    /// <c>EntryPointNotFoundException</c>，而这类调用点全都在窗口创建 / 贴图窗 / 截屏的
+    /// 关键路径上，表现是"32 位版一打开某个功能就没了"。
+    /// </para>
+    /// <para>最低 Win2000。</para>
+    /// </summary>
+    internal static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)
+        => IntPtr.Size == 8
+            ? GetWindowLongPtrW(hWnd, nIndex)
+            // 32 位导出只返回 int，符号扩展交给调用方（样式位都在低 32 位内）。
+            : new IntPtr(GetWindowLongW(hWnd, nIndex));
+
+    /// <summary>见 <see cref="GetWindowLongPtr"/>：32/64 位各走各的导出。</summary>
+    internal static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
+        => IntPtr.Size == 8
+            ? SetWindowLongPtrW(hWnd, nIndex, dwNewLong)
+            // 32 位下 dwNewLong 必须截断成 int，否则 IntPtr 宽度对不上封送。
+            : new IntPtr(SetWindowLongW(hWnd, nIndex, dwNewLong.ToInt32()));
 
     internal const int GWL_STYLE = -16;
     internal const int GWL_EXSTYLE = -20;
@@ -184,6 +211,58 @@ internal static class NativeMethodsEx
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    /// <summary>
+    /// 把窗口类名写进调用方提供的 <see cref="char"/> 缓冲区，返回**有效字符数**（0 = 失败）。
+    ///
+    /// <para>
+    /// 为什么要有这个重载：高频轮询（如 <c>TeachingActions</c> 的焦点监视器，3.3 拍/秒常年跑）
+    /// 上每拍 <c>new StringBuilder(256)</c> + <c>ToString()</c> 是两笔分配，
+    /// 一小时就两万多次。缓冲区提到调用方那里复用之后，热路径上不再分配 StringBuilder，
+    /// 类名还能用 <c>ReadOnlySpan&lt;char&gt;</c> 直接比对、不必先落成 string。
+    /// </para>
+    /// <para>
+    /// ⚠️ 用 <see cref="Marshal.AllocHGlobal"/> + <c>PtrToStringUni</c> 而不是 <c>stackalloc</c>/<c>fixed</c>：
+    ///    本工程没有开 <c>AllowUnsafeBlocks</c>（见 csproj），也不值得为一个类名读取去开它。
+    ///    代价是每拍一次小分配 —— 但这是**非托管**分配，不进 GC 堆，比 StringBuilder 那套轻得多；
+    ///    而且只有在真的需要取类名时才走到这里。
+    /// </para>
+    /// <para>最低 Win2000。</para>
+    /// </summary>
+    internal static int GetClassNameInto(IntPtr hWnd, char[] buffer)
+    {
+        if (buffer is null || buffer.Length == 0) return 0;
+
+        var chars = Math.Min(buffer.Length, 256);
+        var bytes = chars * sizeof(char);
+        var mem = Marshal.AllocHGlobal(bytes);
+        try
+        {
+            // 先清零，GetClassNameW 失败时不会把上一次的残留当成类名
+            for (var i = 0; i < bytes; i += 4) Marshal.WriteInt32(mem, i, 0);
+
+            var n = GetClassNameRom(hWnd, mem, chars);
+            if (n <= 0) return 0;
+
+            n = Math.Min(n, chars - 1);
+            var s = Marshal.PtrToStringUni(mem, n) ?? "";
+            var len = Math.Min(n, buffer.Length);
+            s.CopyTo(0, buffer, 0, Math.Min(len, s.Length));
+            return Math.Min(len, s.Length);
+        }
+        catch
+        {
+            return 0;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(mem);
+        }
+    }
+
+    /// <summary>原始导出版本：直接写进一段非托管内存（由 <see cref="GetClassNameInto"/> 管生命周期）。</summary>
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameRom(IntPtr hWnd, IntPtr lpClassName, int nMaxCount);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetWindowTextW(IntPtr hWnd, StringBuilder lpString, int nMaxCount);

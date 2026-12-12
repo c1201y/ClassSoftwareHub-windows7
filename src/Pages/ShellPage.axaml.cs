@@ -75,8 +75,20 @@ public sealed partial class ShellPage : PageBase
         VerifyToolNavItems();
 
         // 下载任务数变了 → 同步「任务进行」上的徽标（在下载就不占着界面，但得让人随时看见有几个在下）
+        // ⚠️ DownloadManager.Current 是**进程级单例**，这里订阅了就一定要有对应的解绑 ——
+        //    否则 ShellPage 一旦被重建（换皮肤 / 导航重置 / 将来支持多窗口），
+        //    旧实例会被这个订阅一直钉在内存里，而且每次任务变化都会回调到一个已经离开树的页面。
+        //    同类做法可参考 ToolHostPage / AnnouncePage：它们在 OnNavigatedFrom 里成对 -=。
         Services.DownloadManager.Current.Changed += UpdateDownloadBadge;
         UpdateDownloadBadge();
+
+        // 与上面的 += 成对：页面离开时解绑进程级单例上的订阅。
+        // Unloaded 而不是 OnNavigatedFrom —— ShellPage 是导航宿主本身，不参与 Frame 页面缓存。
+        Unloaded += (_, _) =>
+        {
+            try { Services.DownloadManager.Current.Changed -= UpdateDownloadBadge; }
+            catch { /* 单例已释放就没什么可解绑的 */ }
+        };
 
         // 导航栏一律不弹 ToolTip（浮层会吃掉内容区控件的首击，细节见方法注释）。
         // 关的是「服务」而非常量属性，与项容器何时 realize 无关，所以构造期设一次即可。
@@ -1628,6 +1640,7 @@ public sealed partial class ShellPage : PageBase
 
         // ⚠️ 没有 Tag 的项不导航（防止 `?? "home"` 那种兜底把"点分组"变成"跳回首页"）。
         if (item.Tag is not string tag || tag.Length == 0) return;
+
 
         // ⚠️ 2026-10-06：FluentAvalonia 2.4.1 的 NavigationView 对**展开分组里的子项**
         //    （如「内置工具 → 图片取色」）会把 ItemInvoked 派发**两次**（间隔 6~60ms、tag 完全相同）。

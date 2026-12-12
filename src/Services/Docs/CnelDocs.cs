@@ -58,13 +58,15 @@ public static class CnelDocs
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient(new HttpClientHandler
-        {
-            AllowAutoRedirect = true,
-            AutomaticDecompression = System.Net.DecompressionMethods.GZip
-                                     | System.Net.DecompressionMethods.Deflate
-                                     | System.Net.DecompressionMethods.Brotli,
-        })
+        // ⛔ 必须走 HttpTls.Handler：Win7 的 Schannel 默认不协商 TLS 1.2，
+        //    裸 HttpClientHandler 在没打补丁的教室机上握手必失败 ——
+        //    表现为「文档库永远加载不出来」，而程序其余部分正常，极难定位。
+        var handler = HttpTls.Handler(allowRedirect: true, decompress: false);
+        handler.AutomaticDecompression = System.Net.DecompressionMethods.GZip
+                                       | System.Net.DecompressionMethods.Deflate
+                                       | System.Net.DecompressionMethods.Brotli;
+
+        var client = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromSeconds(30),
         };

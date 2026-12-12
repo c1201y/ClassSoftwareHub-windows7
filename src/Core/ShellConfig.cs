@@ -1,4 +1,4 @@
-﻿namespace ClassSoftwareHub.Desktop.Core;
+namespace ClassSoftwareHub.Desktop.Core;
 
 /// <summary>外壳常量集中处（改这里就行）。</summary>
 public static class ShellConfig
@@ -32,7 +32,7 @@ public static class ShellConfig
     ///
     /// 基数不随便抬（否则旧包会被强制顶掉）。
     /// </summary>
-    public const string ShellVersion = "1.2.3";
+    public const string ShellVersion = "1.2.4";
 
     /// <summary>当前是不是预览（内测）构建 —— 版本号里带 <c>insider</c> 即为真。</summary>
     public static bool IsInsider =>
@@ -307,9 +307,20 @@ public static class ShellConfig
     /// <summary>
     /// 开发用：直接读站点工程的内容包（跑过 scripts/build-content.mjs 就有）。
     /// 只有缓存目录里没数据时才会用到它 —— 正式用户机器上这个路径不存在，自动跳过。
+    ///
+    /// <para>
+    /// ⛔ 只在 DEBUG 下编译进来。原来它是 <c>const</c>，于是开发者的**个人目录结构**
+    /// （用户名、OneDrive 路径）会原样烙进正式发布的 exe 里 —— 纯属泄漏，
+    /// 对用户又毫无用处（那个路径在别人机器上永远不存在）。
+    /// Release 下给空串，调用方本来就会跳过空值。
+    /// </para>
     /// </summary>
+#if DEBUG
     public const string DevContentDir =
         @"C:\Users\Programmer_Nick\OneDrive\文档\Visual Studio 18 项目文件\ClassSoftwareHub\dist\content";
+#else
+    public const string DevContentDir = "";
+#endif
 
     /// <summary>应用内网页浮层（WebSheet，比如详情页里「顺手看一眼官网」）—— 全程序唯一还会用到 WebView2 的地方。</summary>
     public const string SubmitPageUrl = "https://classsoftwarehub.cn/#/submit";

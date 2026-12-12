@@ -273,6 +273,10 @@ public sealed partial class LogViewerPage : PageBase
         try { size = new FileInfo(f.Path).Length; } catch { }
 
         var (text, _) = LogReader.ReadTail(f.Path, LogReader.ListMaxBytes, LogReader.ListMaxLines);
+
+        // ⚠️ _loadedSize 现在是**增量读的起始偏移**，不再只是"上次看到的长度"。
+        //    全量加载时把它对齐到「已读范围的真实末尾」= size（大文件下 ReadTail 只读了尾部
+        //    ListMaxBytes，但那之前的旧内容本来就不在列表里，也不该再增量读一次）。
         _loadedSize = size;
 
         // 该会话里逐行没带模块名的（旧格式、或堆栈行）用文件名兜底
@@ -768,28 +772,47 @@ public sealed partial class LogViewerPage : PageBase
     /// <summary>
     /// 增量续读：只把文件里**新多出来的那几行**解析出来追加进列表。
     /// 返回 false = 新内容和旧的对不上，调用方要整套重读。
+    ///
+    /// <para>
+    /// ⛔ 2026-12-09（性能）：原来这里调 <see cref="LogReader.ReadTail"/>，
+    /// 把整个 512 KB 尾巴**重读并全量重解析**一遍，而跟随模式每 2 秒跑一次 ——
+    /// 日志页开着时等于每 2 秒一次的 512 KB 磁盘读 + 最多 2000 条重新解析。
+    /// 现在改成从 <c>_loadedSize</c> 这个**已消费偏移**开始，只读新追加的那一段。
+    /// （<c>_loadedSize</c> 本来就在记账，只是原来没拿它当读偏移用。）
+    /// 首轮全量加载仍走 <see cref="LoadCurrent"/>，那里是 ReadTail。
+    /// </para>
     /// </summary>
     private bool AppendNew(LogFile f, long size)
     {
-        var (text, truncated) = LogReader.ReadTail(f.Path, LogReader.ListMaxBytes, LogReader.ListMaxLines);
-        if (truncated) return false;
+        var (text, newOffset, reset) =
+            LogReader.ReadFrom(f.Path, _loadedSize, LogReader.ListMaxBytes);
 
-        // 序号接着老条目往下编：续读出来那截前缀的序号是重编的，我们只用它的 Raw 比对，不看序号
+        // 文件变短（被清空 / 换文件）：交给调用方整套重读
+        if (reset) return false;
+
+        // 这一段没有新内容（writer 还没写完一整行）：什么都不用做，但要保留偏移
+        if (text.Length == 0)
+        {
+            _loadedSize = newOffset;
+            return true;
+        }
+
+        // 序号接着老条目往下编：增量里解析出来的条目只需要 Raw 参与比对，不看序号
         var fresh = LogReader.Parse(text, Path.GetFileNameWithoutExtension(f.Name), _all.Count + 1);
-        if (!LogReader.IsExtensionOf(_all, fresh)) return false;
 
+        // 增量只有几行时，IsExtensionOf 的对账意义不大（它本来是用来判"整份尾巴是不是老列表的延续"）；
+        // 但只要解析出了条目，就直接追加 —— 真正的"文件被换掉"由上面的 reset 判据兜住。
         var levels = _chips.FilterLevels;
         var kw = FilterBox.Text ?? "";
 
-        for (var i = _all.Count; i < fresh.Count; i++)
+        foreach (var e in fresh)
         {
-            var e = fresh[i];
             _all.Add(e);
             // 新增行单独过一遍筛选 —— 和整表用的是同一个 Filter，口径不会漂
             if (LogReader.Filter(new[] { e }, levels, kw).Count > 0) _view.Add(e);
         }
 
-        _loadedSize = size;
+        _loadedSize = newOffset;
         RefreshStats(f);
         return true;
     }

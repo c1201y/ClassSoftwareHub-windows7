@@ -51,8 +51,15 @@ public static class ScreenCapture
     /// ⚠️ 原来按**张数**封顶（24 张）。但抓的是整个虚拟桌面：4K 单屏一张约 33MB，
     /// 双 4K 约 66MB —— 24 张就是 0.8～1.6GB 常驻，教学机 8G 内存直接顶不住。
     /// 改成按总字节数封顶，跟屏幕多大无关。
+    ///
+    /// ⛔ 2026-12-09（内存）：预算从 256MB 降到 **64MB**。
+    ///    256MB 是按开发机 8GB 定的，而本移植版的**目标机器是 2~4GB 的教室机** ——
+    ///    单这一项就吃掉整机内存的 6%~12%。而且 <see cref="Bitmap"/> 的底是**非托管**内存，
+    ///    GC 完全感受不到这份压力，不会因为它去主动回收。
+    ///    64MB 仍然够"最近几张截图 + 正在编辑的那张"（一张 1080p 约 8MB、一张 4K 约 33MB），
+    ///    超出就释放最老的那张 —— 用户实际只会看到当前这张，多的本来也用不上。
     /// </summary>
-    private const long KeepAliveBudgetBytes = 256L * 1024 * 1024;
+    private const long KeepAliveBudgetBytes = 64L * 1024 * 1024;
 
     /// <summary>
     /// 扶住一张刚解码好的图，并把超预算的老图**释放掉**。
@@ -353,7 +360,7 @@ public static class ScreenCapture
                 if (hit != IntPtr.Zero) return false;
                 if (!NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd)) return true;
 
-                var style = NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
+                var style = NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
                 if ((style & WsExToolWindow) != 0) return true;              // 工具窗（含贴图那些）
                 if (NativeMethodsEx.GetWindow(hwnd, NativeMethodsEx.GW_OWNER) != IntPtr.Zero) return true;  // 有 owner 的多半是对话框/浮层
 

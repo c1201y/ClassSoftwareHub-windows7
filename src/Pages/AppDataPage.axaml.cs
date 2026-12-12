@@ -203,6 +203,12 @@ public partial class AppDataPage : Platform.PageBase
     /// <summary>行对象 → 可视件（统计时逐行刷新）。</summary>
     private readonly Dictionary<AppDataRow, RowVisual> _visuals = new();
 
+    /// <summary>
+    /// 分批渲染的「代数」：<see cref="ShowCategory"/> 每换一次分类就 +1，
+    /// 后台续批只认自己那一代，避免快速切分类时旧批次往新面板里塞行。
+    /// </summary>
+    private int _renderGeneration;
+
     /// <summary>已经挂过 PropertyChanged 的行（行对象跨分类共用，卡片却会反复重建）。</summary>
     private readonly HashSet<AppDataRow> _subscribed = new();
 
@@ -355,7 +361,6 @@ public partial class AppDataPage : Platform.PageBase
             row.Files = measured.Files;
             RefreshRowVisual(row);
             RefreshCounts();
-
             // 体积一到位这一行才「能清」，所以动作条也要跟着重算。
             UpdateActionBar();
         }
@@ -473,6 +478,22 @@ public partial class AppDataPage : Platform.PageBase
         }
     }
 
+    /// <summary>分批续填行控件（见 <see cref="ShowCategory"/> 里的说明）。</summary>
+    private void AppendRowsBatch(List<AppDataRow> rows, int from, int generation)
+    {
+        if (generation != _renderGeneration) return;   // 分类已经换了，丢弃这一批
+
+        var take = Math.Min(24, rows.Count - from);
+        if (take <= 0) return;
+
+        for (var i = from; i < from + take; i++)
+            EntryListPanel.Children.Add(BuildRowVisual(rows[i]));
+
+        var next = from + take;
+        if (next < rows.Count)
+            Dispatcher.UIThread.Post(() => AppendRowsBatch(rows, next, generation), DispatcherPriority.Background);
+    }
+
     /// <summary>把当前分类的行摆上去。</summary>
     private void ShowCategory()
     {
@@ -484,8 +505,15 @@ public partial class AppDataPage : Platform.PageBase
         EntryListPanel.Children.Clear();
         _visuals.Clear();
 
-        foreach (var row in rows)
-            EntryListPanel.Children.Add(BuildRowVisual(row));
+        // ⚠️ 2026-12-12（性能）：一帧里把当前分类的所有行控件都建出来，
+        //    在慢机器 / 冷启动时会把 UI 线程占住。分批喂给 UI 线程，
+        //    每批之间让出一次，让看门狗/输入/绘制有机会跑。
+        //    ⚠️ 用「快照 + 代数」防止分类快速切换时旧批次继续往新面板里塞行。
+        var snapshot = rows.ToList();
+        var generation = ++_renderGeneration;
+        EntryListPanel.Children.AddRange(snapshot.Take(24).Select(BuildRowVisual));
+        if (snapshot.Count > 24)
+            Dispatcher.UIThread.Post(() => AppendRowsBatch(snapshot, 24, generation), DispatcherPriority.Background);
 
         EmptyPanel.IsVisible = !any;
         if (!any)

@@ -194,6 +194,7 @@ namespace ClassSoftwareHub.Desktop.SlideSync
         int lastPushHash = -1;
         DateTime lastSnapAt = DateTime.MinValue;   // COM 取数节流（2026-10-17）
         bool lastOnScreen;                         // 上一轮"演示软件窗口在屏幕上"
+        DateTime lastScreenCheckAt = DateTime.MinValue;   // SuiteOnScreen 自身节流（2026-12-08 性能）
         string status = "";
 
         // session state
@@ -565,8 +566,27 @@ namespace ClassSoftwareHub.Desktop.SlideSync
             // 2026-10-17：省 COM 但不牺牲反应速度。便宜的窗口检查每 250ms 做一次（外加系统调度器
             // 每 2 秒喂进来的 SuiteRunning）；真正的 COM 取数按状态限速：放映中 350ms（页码跟手）、
             // 演示软件开着 700ms、什么都没开 2000ms。窗口"刚出现/刚消失"时立刻放行，不等限速。
+            //
+            // ⛔ 2026-12-08（性能）：SuiteOnScreen() 本身**并不便宜** —— 它是对全部可见顶层窗口的
+            //    EnumWindows，每个窗口还要查一次进程名。250ms 一拍、每拍一次，在开了几十个窗口的
+            //    教室机上是实打实的持续开销。这里把它单独降频：放映中 500ms（老师正在用，保持跟手），
+            //    其余 1500ms（足够接住"课件刚打开"那一下，而课间空闲时省掉 5/6 的枚举）。
+            //    进程名查询另有一层 5 秒缓存（见 PptBridge.IsSuiteFrame），两层叠加后
+            //    空闲态下的窗口枚举从 4Hz×N窗口 降到 0.67Hz×N窗口。
+            var screenCheckMs = showing ? 500 : 1500;
+            bool needScreenCheck = (DateTime.UtcNow - lastScreenCheckAt).TotalMilliseconds >= screenCheckMs;
+
             bool onScreen;
-            try { onScreen = PptBridge.SuiteOnScreen(); } catch { onScreen = false; }
+            if (needScreenCheck)
+            {
+                lastScreenCheckAt = DateTime.UtcNow;
+                try { onScreen = PptBridge.SuiteOnScreen(); } catch { onScreen = false; }
+            }
+            else
+            {
+                onScreen = lastOnScreen;   // 这一拍没到检查时间：沿用上一次结论
+            }
+
             int snapInterval = showing ? 350 : ((SuiteRunning || onScreen) ? 700 : 2000);
             bool windowChanged = onScreen != lastOnScreen;
             lastOnScreen = onScreen;

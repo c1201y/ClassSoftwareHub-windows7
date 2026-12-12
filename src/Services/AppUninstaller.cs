@@ -196,9 +196,49 @@ public static class AppUninstaller
         }
 
         // ② 回落：提权跑 PowerShell。管理员身份下 Remove-AppxPackage 一定能动。
-        var script = $"Remove-AppxPackage -Package '{app.PackageFullName}'";
+        //
+        // ⛔⛔ 这里拼的是**提权命令**，而 `PackageFullName` 来自注册表子键名
+        //      （InstalledApps.ReadStorePackages 枚举 %HKCU%\...\AppModel\Repository\Packages
+        //      的子键名），**当前用户权限就能写**。把未校验的字符串拼进
+        //      `powershell -Command` 再 runas，等于给本机任何进程一个提权执行入口：
+        //      子键名写成 `X';Start-Process calc;'` 就能跳出单引号。
+        //      单引号包裹不是转义手段 —— 必须先按包名白名单校验，再按 PowerShell 规则加倍引号。
+        if (!IsSafePackageFullName(app.PackageFullName))
+        {
+            AppLog.Warn("uninstall", $"拒绝卸载｜应用={app.Name}｜原因=包标识含非法字符｜包={app.PackageFullName}");
+            return new(false, $"「{app.Name}」的包标识含非法字符，已拒绝执行卸载命令。");
+        }
+
+        // PowerShell 里字符串用单引号包裹时，内部的 ' 要靠**写成两个**来转义。
+        // 校验之后理论上不会再出现，但纵深防御不能只靠上一道闸。
+        var quoted = app.PackageFullName.Replace("'", "''");
+        var script = $"Remove-AppxPackage -Package '{quoted}'";
         var psiArgs = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"";
         return await StartAndWaitAsync("powershell.exe", psiArgs, app.Name, ct, elevate);
+    }
+
+    /// <summary>
+    /// 商店包全名的合法字符集：字母、数字、点、下划线、连字符。
+    ///
+    /// <para>
+    /// 真实包名形如 <c>Microsoft.WindowsCalculator_11.2210.0.0_x64__8wekyb3d8bbwe</c>，
+    /// 只用到这几个字符。凡出现引号、分号、反引号、<c>$</c>、空格、反斜杠、尖括号一律判非法 ——
+    /// 它们没有任何一个是合法包名该有的，却是命令注入的必需材料。
+    /// </para>
+    /// </summary>
+    private static bool IsSafePackageFullName(string name)
+    {
+        if (name.Length == 0 || name.Length > 256) return false;
+
+        foreach (var c in name)
+        {
+            var ok = (c >= 'a' && c <= 'z')
+                  || (c >= 'A' && c <= 'Z')
+                  || (c >= '0' && c <= '9')
+                  || c == '.' || c == '_' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
     }
 
     // ── 通用：提权启动 + 等它退出 ───────────────────────────────────────────────

@@ -123,19 +123,20 @@ public sealed partial class SidebarLibraryPage : PageBase
     private int _dragSrcIndex = -1;         // 拿起来的那一行在 _tiles 里的下标（-1 = 从模块库拖的）
     private double _rowsTop;                // 第一行在 PreviewPanel 里的 Y（按下那一刻量的）
     private bool _swapping;                 // ↑/↓ 的滑动动画正在进行（这段时间别再点）
-    private bool _footerSync;               // 正在把设置刷进底排的那六个开关（此时 Toggled 是"回声"，别当用户拨的）
-    // ⛔⛔ 2026-10-22 上游：**默认 true**。XAML 解析控件时就会触发 ValueChanged / Toggled，
-    //    那时候 LoadAsync 还没置 true，等于完全裸奔 —— 存的就是"空档默认值"（45% 就是这么来的）。
-    private bool _toolSync = true;          // 同上，但针对「常用工具」与「截图」那几张卡（开关 / 下拉的"回声"）
+    // ⚠️ 2026-12-08：原先这里还有 _toolSync「回声」闸门；设置页那几张卡片整组搬走后
+    //    已经没有任何控件由本页托管，这个字段只剩注释在描述它，编译器 CS0414 也报了死字段。
+    //    真需要闸门时再加回来，别留个"看着在用"的假守卫。
 
     /// <summary>
     /// 「展开面板高度」滑块的落盘防抖（2026-10-18 上游；2026-10-22 移植）。拖动一次会连着触发几十次 ValueChanged，
     /// 每次写一遍 settings.json 太浪费 —— 停手 350ms 再写。
     /// 必须挂字段：局部变量会被 GC 回收，timer 就再也不 tick 了。
     /// ⚠️ 移植说明：Avalonia 的 DispatcherTimer 没有 IsRepeating，单发靠 Tick 里 Stop()。
+    ///
+    /// ⛔ 2026-12-08：本字段连同它的实现一起是**死代码**（构建时 CS0169 直接指出）。
+    ///    滑块搬走后没人再启停它，留着只会让人以为这里有防抖。已删除；
+    ///    将来若在别处需要，照着 SidebarLookPage.DebouncedSave 那套现成写法加。
     /// </summary>
-    private DispatcherTimer? _heightSaveTimer;
-    private bool _edgeRebuild;              // 「贴在哪条边」下拉正在按模式重建选项（期间忽略 SelectionChanged）
     private bool _flying;                   // 落位后的"收势"正在进行（这段时间别让新的拖动插进来）
 
     /// <summary>落位收缩幅度：1 = 平滑收势，<see cref="DipScale"/> = 轻落一下（「动画方案」卡切）。</summary>
@@ -1552,9 +1553,6 @@ public sealed partial class SidebarLibraryPage : PageBase
         ("fold", "收起"), ("pin", "常驻"), ("hide", "隐藏"), ("openapp", "打开应用"),
         ("shutdown", "关机"), ("lock", "锁定"), ("restart", "重启"),
     };
-
-
-    private bool _quickUiReady;
 
 
 

@@ -37,7 +37,51 @@ public static class AppIconCache
         Path.Combine(ShellConfig.CachedContentDir, "icons");
 
     // 进程内二次加速：已建好的源直接复用，省掉再读一次文件 + 再解码。
+    //
+    // ⛔ 2026-12-09（内存）：这张表原来是**无上限**的，而每一项是一个解码后的
+    //    <see cref="IImage"/>。128px 的图标按 128×128×4 ≈ 64 KB 算，1000 个就是 64 MB，
+    //    3000 个 ≈ 200 MB —— 而它只有 <see cref="Invalidate"/> 才会清。
+    //    更要命的是首页推荐条每次「换一批」都随机抽 30 个新软件，浏览一节课下来
+    //    被摸到的图标集合是持续膨胀的。教室机只有 2~4 GB 内存，这一条能吃掉十分之一。
+    //    处置：设条目上限 + 按插入顺序淘汰最老的（图标是"看过就不太会立刻再看"的典型，
+    //    FIFO 够用，没必要引入真 LRU 的复杂度）。
     private static readonly ConcurrentDictionary<string, IImage> _memo = new();
+
+    /// <summary>进程内图标缓存条目上限。超了就按插入顺序丢掉最老的一批。</summary>
+    /// <remarks>128 KB × 512 ≈ 64 MB 上限；实际图标远小于 128px，通常占用只有它的几分之一。</remarks>
+    private const int MemoLimit = 512;
+
+    /// <summary>记录插入顺序，供 <see cref="MemoAdd"/> 淘汰用。</summary>
+    private static readonly ConcurrentQueue<string> _memoOrder = new();
+
+    /// <summary>写入一条进程内图标缓存，必要时淘汰最老的条目。</summary>
+    private static void MemoAdd(string url, IImage source)
+    {
+        if (_memo.TryAdd(url, source))
+        {
+            _memoOrder.Enqueue(url);
+
+            // 多线程并发写入时这里可能"淘汰得比需要的多一点"，无害：淘汰的只是缓存副本，
+            // 下次访问会重新解码。宁可多丢几个，也不要为了精确计数引入一把全局锁。
+            while (_memo.Count > MemoLimit && _memoOrder.TryDequeue(out var old))
+            {
+                if (string.Equals(old, url, StringComparison.Ordinal)) continue;
+                _memo.TryRemove(old, out _);
+            }
+        }
+        else
+        {
+            // 已存在（并发下另一个线程先写进去了）：覆盖成新的，不必再入队
+            _memo[url] = source;
+        }
+    }
+
+    /// <summary>清空进程内缓存与顺序表（<see cref="Invalidate"/> 用）。</summary>
+    private static void MemoClear()
+    {
+        _memo.Clear();
+        while (_memoOrder.TryDequeue(out _)) { }
+    }
     // 同一 URL 同时只下一个（避免列表一页几十个图标重复拉同一张）。
     // ⚠️ 存的是**共享任务**而不是一个占位标记：后到的调用方要能 await 同一个下载，
     //    否则「等文件落盘再解码」的调用方（SoftwareApp.LoadIconAsync）会在别人下载中途
@@ -115,7 +159,7 @@ public static class AppIconCache
         stale = IsStale(p);
         source = MakeSource(p);
         if (source is null) return false;   // svg / 解码失败：让调用方走占位兜底
-        _memo[url] = source;
+        MemoAdd(url, source);
         return true;
     }
 
@@ -136,6 +180,7 @@ public static class AppIconCache
             File.WriteAllText(EpochFile, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
             _epochUtc = SafeMtimeUtc(EpochFile);
             _memo.Clear();   // ⛔ 进程内 memo 会绕过上面的文件检查，必须同时清掉
+            while (_memoOrder.TryDequeue(out _)) { }
             Core.AppLog.Info("cache", "图标缓存已标记为陈旧｜原因=软件数据更新｜处置=下次访问按需刷新");
         }
         catch (Exception ex)
@@ -195,8 +240,7 @@ public static class AppIconCache
             await StoreAsync(target, bytes, ct).ConfigureAwait(false);
             // ⛔ memo 里存的还是按旧文件建的源，须移除以让下次按新文件重建。
             //    此处不在后台线程 new ImageSource —— 必须在 UI 线程建。
-            _memo.TryRemove(url, out _);
-        }
+            _memo.TryRemove(url, out _);        }
         catch (Exception ex)
         {
             Core.AppLog.Exception("cache", ex, $"缓存图标｜主机={Host(url)}");

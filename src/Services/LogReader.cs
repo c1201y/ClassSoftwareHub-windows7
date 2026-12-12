@@ -238,6 +238,81 @@ public static class LogReader
     }
 
     /// <summary>
+    /// 从 <paramref name="fromOffset"/> 开始，只读**新多出来的那一段**（最多 <paramref name="maxBytes"/>）。
+    ///
+    /// <para>
+    /// 为什么需要它（2026-12-09 性能）：日志页的"跟随"模式每 2 秒刷一次，原来每次都调
+    /// <see cref="ReadTail"/> 把**整个 512 KB 尾巴重读并重解析一遍**。而 <see cref="Core.AppLog"/>
+    /// 每写一行都 flush，日志几乎一直在长 —— 于是日志页开着的时候就是
+    /// 每 2 秒 512 KB 的磁盘读 + 最多 2000 条的全量重新解析，机械盘上约 1.5 MB/s 的持续 IO。
+    /// <see cref="Pages.LogViewerPage"/> 里本来就有 <c>_loadedSize</c> 记账，只是没拿它当读偏移用。
+    /// </para>
+    /// <para>
+    /// 返回的 <c>NewOffset</c> 是**已经消费完的字节位置**（对齐到最后一个换行之后）——
+    /// 下一轮直接从这个位置接着读，永远不会把半行解析进去。
+    /// </para>
+    /// <para>
+    /// ⚠️ 共享模式必须是 <c>ReadWrite | Delete</c>：这个文件此刻正被本进程的其他线程写着。
+    /// </para>
+    /// </summary>
+    /// <param name="newOffset">下次应该从这里继续读。</param>
+    /// <param name="reset">true = 文件变短了（被清空 / 换掉），调用方应整套重读。</param>
+    public static (string Text, long NewOffset, bool Reset) ReadFrom(string path, long fromOffset, int maxBytes)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                          FileShare.ReadWrite | FileShare.Delete);
+
+            var length = fs.Length;
+
+            // 文件比上次记录的还短（被清空 / 换了一个文件）⇒ 增量毫无意义，让调用方重来
+            if (length < fromOffset) return ("", 0, true);
+
+            var remaining = length - fromOffset;
+            if (remaining <= 0) return ("", fromOffset, false);
+
+            // 一次最多读这么多；剩下的下一轮接着读（避免一次灌进几百 KB）
+            var take = (int)Math.Min(remaining, maxBytes);
+            fs.Seek(fromOffset, SeekOrigin.Begin);
+
+            var buffer = new byte[take];
+            var read = 0;
+            while (read < take)
+            {
+                var n = fs.Read(buffer, read, take - read);
+                if (n <= 0) break;
+                read += n;
+            }
+
+            // 只消费到**最后一个换行之后**：末尾那半行可能正被别的线程写一半，
+            // 吃掉它就会解析出一条残缺条目，而且下次还会重复。
+            var lastNl = -1;
+            for (var i = read - 1; i >= 0; i--)
+                if (buffer[i] == (byte)'\n') { lastNl = i; break; }
+
+            if (lastNl < 0)
+            {
+                // 这一段里一个完整行都没有：正常情况下说明 writer 还没写完一行
+                // （AppLog 是一行一次 write + flush，所以极少见）。
+                // 但如果缓冲区已经满了还找不到换行，那说明有超长行 —— 这时让步消费掉，
+                // 否则读偏移会永远卡在原地、日志页就此不再刷新。
+                if (read < take) return ("", fromOffset, false);
+                return (Encoding.UTF8.GetString(buffer, 0, read), fromOffset + read, false);
+            }
+
+            var text = Encoding.UTF8.GetString(buffer, 0, lastNl + 1);
+            return (text.TrimEnd('\r', '\n'), fromOffset + lastNl + 1, false);
+        }
+        catch (FileNotFoundException) { return ("", 0, true); }
+        catch (DirectoryNotFoundException) { return ("", 0, true); }
+        catch (Exception ex)
+        {
+            return ($"（读取失败：{ex.Message}）", fromOffset, false);
+        }
+    }
+
+    /// <summary>
     /// 把日志文本拆成条目。
     /// ⚠️ 老日志首行可能带 **UTF-8 BOM**（早期用 Encoding.UTF8 写入留下的），
     /// 不剥掉的话 <c>\uFEFF[2026-...]</c> 匹配不上时间戳，首行会显示成一条"没有时间"的怪行。

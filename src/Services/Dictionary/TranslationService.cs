@@ -27,7 +27,10 @@ namespace ClassSoftwareHub.Desktop.Services.Dictionary;
 /// </summary>
 public static class TranslationService
 {
-    private static readonly HttpClient Http = new()
+    // ⛔ 必须走 Core.HttpTls.Handler（或 Shared 层的 HttpTls）：目标端点是 https，
+    //    而 Win7 的 Schannel 默认不协商 TLS 1.2 —— 裸 HttpClient 在没打补丁的教室机上
+    //    握手必失败，症状是"这个功能永远网络错误"，且和别的功能好坏不一，最难查。
+    private static readonly HttpClient Http = new(Core.HttpTls.Handler())
     {
         Timeout = TimeSpan.FromSeconds(12)
     };

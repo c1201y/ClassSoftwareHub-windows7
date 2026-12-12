@@ -90,6 +90,28 @@ public static class SystemRepair
 
     private static string RunDir => Path.Combine(SettingsStore.Dir, "repair");
 
+    /// <summary>
+    /// 提权助手用的闸：清单必须在 <see cref="RunDir"/> 之下、且文件名固定（默认 run.json）。
+    /// 提权进程不接受任意路径 —— 理由见 <see cref="RunElevated"/> 的注释。
+    /// </summary>
+    private static bool IsUnderRunDir(string manifestPath, string expectedName)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath)) return false;
+            if (!string.Equals(Path.GetFileName(manifestPath), expectedName, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var full = Path.GetFullPath(manifestPath);
+            var root = Path.GetFullPath(RunDir) + Path.DirectorySeparatorChar;
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     //  7 张任务卡
     // ══════════════════════════════════════════════════════════════════════════
@@ -324,6 +346,17 @@ public static class SystemRepair
 
     public static void RunElevated(string manifestPath)
     {
+        // ⛔⛔ 提权助手只认自己安排的那份清单：本进程以管理员身份运行，
+        //    而 manifestPath 来自命令行参数。不校验的话，任何普通进程写一份
+        //    run.json 就能借本程序弹一次 UAC 去执行 chkdsk / DISM / sfc 以外的任务
+        //    （TaskOf 会认任务 id，但清单来源本身必须是可信的）。
+        //    与 LeftoverCleaner.ApplyManifestElevated 的检查一致：路径必须在 RunDir 之下、文件名固定。
+        if (!IsUnderRunDir(manifestPath, "run.json"))
+        {
+            AppLog.Warning("repair", $"提权清单被拒绝｜原因=清单不在运行目录内或文件名不符｜清单={manifestPath}");
+            return;
+        }
+
         AppLog.Info("repair", $"提权助手启动｜清单={manifestPath}");
 
         var outcome = new RepairOutcome(false, -1, "未执行");

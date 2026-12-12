@@ -234,10 +234,18 @@ public sealed partial class MarkdownStudioWindow : Window
             if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
                 path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
+            // ⛔ 用 DenyCors，不要改回 Allow。
+            //    Allow  = 该主机的资源对**任何来源**都完全可读；
+            //    DenyCors = 资源照常加载（相对图片仍然显示），但**跨源 fetch/XHR 被 CORS 挡掉**。
+            //    区别正在这里：图片走 <img> 不受 CORS 约束，能正常出来；而
+            //    `fetch('https://csh.markdown/…')` 属于跨源读，会被拒。
+            //    MarkdownPreview 已经在解析层用 DisableHtml 堵掉了内联 HTML，
+            //    这一层是纵深防御 —— 「解析器不出洞」不该是文件读取权限的唯一依据，
+            //    而这里收紧的代价几乎为零。
             core.SetVirtualHostNameToFolderMapping(
                 MarkdownPreview.HostName,
                 path!,
-                CoreWebView2HostResourceAccessKind.Allow);
+                CoreWebView2HostResourceAccessKind.DenyCors);
         }
         catch (Exception ex)
         {

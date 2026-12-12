@@ -2,7 +2,8 @@
     x:Class="ClassSoftwareHub.Desktop.Pages.ToolHostPage"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform">
+    xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
+    xmlns:fa="using:FluentAvalonia.UI.Controls">
 
     <!--
       工具宿主页（2026-10-23 上游）：把本地工具包（HTML）当页面跑。
@@ -11,5 +12,30 @@
       跟随窗口几何变化重摆（MainWindow.ToolHostGeometryChanged）。
       初始化 / 加载失败时静默退回原生页 —— 降级对用户无感。
     -->
-    <Border x:Name="WebHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+
+    <!--
+      ⚠️ 2026-12-10（实机测试发现）：这里原来是**一个光秃秃的空 Border** ——
+         WebView2 冷启动 + 页面加载实测要 4~6 秒，这段时间内容区是**纯空白**，
+         用户完全不知道程序在干什么，很容易以为卡死了。
+         现在叠一个加载提示盖在占位区上，网页就绪后由代码把它隐藏
+         （见 ToolHostPage.axaml.cs 的 ShowLoading/HideLoading）。
+
+      ⚠️ 顺序要紧：LoadingPanel 必须写在 WebHost **之后**，才能在同一个 Grid 里盖在它上面。
+    -->
+    <Grid>
+        <Border x:Name="WebHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+
+        <StackPanel x:Name="LoadingPanel"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Spacing="14" IsVisible="False">
+            <fa:ProgressRing x:Name="LoadingRing"
+                             Width="36" Height="36" IsActive="True"
+                             HorizontalAlignment="Center" />
+            <TextBlock x:Name="LoadingText"
+                       Text="正在加载工具…"
+                       FontSize="13"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+    </Grid>
 </platform:PageBase>

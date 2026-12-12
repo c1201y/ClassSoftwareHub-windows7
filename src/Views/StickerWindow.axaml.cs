@@ -174,8 +174,8 @@ public sealed partial class StickerWindow : Window
             var hwnd = HwndNow();
             if (hwnd == IntPtr.Zero) return;
 
-            var ex = NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
-            NativeMethodsEx.SetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE,
+            var ex = NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
+            NativeMethodsEx.SetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE,
                 new IntPtr(ex | WsExNoActivate | WsExToolWindow));
             KillSystemBorder(hwnd);
         }

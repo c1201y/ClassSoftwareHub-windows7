@@ -123,7 +123,7 @@ public class SettingsCard : ContentControl
     public bool ShowActionIcon
     {
         get => _showActionIcon;
-        private set => SetAndRaise(ShowActionIconProperty, ref _showActionIcon, value);
+        set => SetAndRaise(ShowActionIconProperty, ref _showActionIcon, value);
     }
 
     private void UpdateClickable()

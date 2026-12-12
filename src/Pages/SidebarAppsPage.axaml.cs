@@ -27,9 +27,6 @@ namespace ClassSoftwareHub.Desktop.Pages;
 /// </summary>
 public sealed partial class SidebarAppsPage : PageBase
 {
-    /// <summary>快捷按钮 UI 已就绪（闸门）。</summary>
-    private bool _quickChoicesReady;
-
     private void BuildFooterButtons()
     {
         try
@@ -316,7 +313,6 @@ public sealed partial class SidebarAppsPage : PageBase
             Core.AppLog.Info("ui", "侧边布局子页｜应用扩展 已加载");
             BuildFooterButtons();
             BuildQuickChoices();
-            _quickChoicesReady = true;
 
             // 快捷应用列表（自上游 insider1.1 移植）
             RefreshPinnedApps();

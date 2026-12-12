@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Avalonia;
@@ -53,6 +53,9 @@ public static class BackdropImage
     private static readonly object Gate = new();
     private static readonly Dictionary<string, IBrush> Cache = new();
 
+    /// <summary>插入顺序（供超出 <see cref="CacheLimit"/> 时按"最老优先"淘汰）。</summary>
+    private static readonly Queue<string> CacheOrder = new();
+
     /// <summary>当前是不是"图片背景"模式。</summary>
     public static bool IsImageMode =>
         string.Equals(App.Settings.Current.Backdrop, "image", StringComparison.OrdinalIgnoreCase);
@@ -101,7 +104,11 @@ public static class BackdropImage
     /// <summary>设置页换了图 / 改了模糊暗化：所有窗口刷一遍。</summary>
     public static void Invalidate()
     {
-        lock (Gate) Cache.Clear();
+        lock (Gate)
+        {
+            Cache.Clear();
+            CacheOrder.Clear();
+        }
     }
 
     private static IBrush? BuildBrush(Window win, bool dark)
@@ -120,24 +127,41 @@ public static class BackdropImage
         var smallW = Math.Max(16, (int)Math.Round(target.Width / factor));
         var smallH = Math.Max(16, (int)Math.Round(target.Height / factor));
 
+        // ⛔ 2026-12-09（性能）：尺寸不再直接进缓存键，改成**按 64px 量化**。
+        //    原来 key 里带的是精确的 smallW×smallH，于是拖窗口每变一个像素尺寸就是一次
+        //    「重新解一张 4K JPEG + 新建 RenderTargetBitmap + 新 ImageBrush」——
+        //    拖高 300px 就是 300 次全解码，Ljava 堆上几百 MB 的抖动，全在 UI 线程上。
+        //    而这张图最终是**拉伸铺满**的，差 64px 的中间产物肉眼完全分辨不出来
+        //    （后面 ImageBrush 的 Stretch 本来就会再缩一次）。
+        //    量化之后，拖窗口期间绝大多数尺寸命中同一格缓存，只在跨过 64px 台阶时才重建一次。
+        var qW = Math.Max(16, (smallW / 64) * 64);
+        var qH = Math.Max(16, (smallH / 64) * 64);
+
         var stamp = 0L;
         try { stamp = File.GetLastWriteTimeUtc(path).Ticks; } catch { }
 
         var key = path + "|" + stamp + "|" + blur.ToString("0.0") + "|" + dim.ToString("0.00")
-                  + "|" + stretch + "|" + smallW + "x" + smallH;
+                  + "|" + stretch + "|" + qW + "x" + qH;
 
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var hit)) return hit;
         }
 
-        var built = Build(path, smallW, smallH, dim, stretch);
+        var built = Build(path, qW, qH, dim, stretch);
         if (built is null) return null;
 
         lock (Gate)
         {
-            if (Cache.Count >= CacheLimit) Cache.Clear();     // 简单粗暴：换图/改参数时全清，缓存本来就小
+            // ⚠️ 满了**不再全清**：全清会让"在几个尺寸之间来回拖"退化成每次都重建。
+            //    这里按插入顺序丢掉最老的一批，保证最近用过的几格留着。
+            while (Cache.Count >= CacheLimit && CacheOrder.Count > 0)
+            {
+                var old = CacheOrder.Dequeue();
+                Cache.Remove(old);
+            }
             Cache[key] = built;
+            CacheOrder.Enqueue(key);
         }
         return built;
     }

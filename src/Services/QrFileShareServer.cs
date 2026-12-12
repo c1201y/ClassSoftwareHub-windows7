@@ -76,6 +76,15 @@ public sealed class QrFileShareServer : IDisposable
         return new QrFileShareServer(listener, address, filePath, text, link, token, fileName, lifetime);
     }
 
+    /// <summary>单个连接允许空等多久（毫秒）。超过就断开 —— 防 Slowloris 占线程。</summary>
+    private const int ClientIdleTimeoutMs = 10_000;
+
+    /// <summary>同时处理的连接数上限。正常只有手机上的一两个请求，12 已经非常宽松。</summary>
+    private const int MaxClients = 12;
+
+    /// <summary>当前在处理的连接数（<see cref="MaxClients"/> 的闸门）。</summary>
+    private int _activeClients;
+
     private async Task AcceptLoopAsync()
     {
         var token = _cts.Token;
@@ -84,6 +93,17 @@ public sealed class QrFileShareServer : IDisposable
             while (!token.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(token);
+
+                // ⛔ 连接数要有上限：不限的话，局域网里一台机器循环连上来就能把
+                //    线程池和生活期都耗在这上面（每连接一个后台任务，且底下是同步读）。
+                //    超限的**直接关掉**，不排队 —— 排队只是把问题从"占线程"变成"占内存"。
+                if (Interlocked.Increment(ref _activeClients) > MaxClients)
+                {
+                    Interlocked.Decrement(ref _activeClients);
+                    try { client.Dispose(); } catch { }
+                    continue;
+                }
+
                 _ = HandleClientAsync(client, token);
             }
         }
@@ -95,6 +115,30 @@ public sealed class QrFileShareServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// 请求路径是否携带本服务的令牌。
+    ///
+    /// <para>
+    /// 接受的形态只有两种：<c>/TOKEN</c>（分享文本 / 链接）与 <c>/TOKEN/文件名</c>（分享文件）。
+    /// ⛔ 不要写成 <c>StartsWith("/" + _token)</c> —— 那是前缀匹配，
+    /// <c>/TOKEN任意后缀</c> 都会通过，等于把令牌校验降级成"前 32 个字符对不对"。
+    /// 比较用定长比较，避免按字节提前返回。
+    /// </para>
+    /// </summary>
+    private bool MatchesToken(string target)
+    {
+        if (target.Length < _token.Length + 1) return false;
+        if (target[0] != '/') return false;
+
+        var given = target.Substring(1, _token.Length);
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.ASCII.GetBytes(given), Encoding.ASCII.GetBytes(_token)))
+            return false;
+
+        // 令牌之后要么结束，要么是 "/文件名"
+        return target.Length == _token.Length + 1 || target[_token.Length + 1] == '/';
+    }
+
     private async Task HandleClientAsync(TcpClient client, CancellationToken token)
     {
         try
@@ -102,6 +146,18 @@ public sealed class QrFileShareServer : IDisposable
             using (client)
             {
                 client.NoDelay = true;
+
+                // ⛔ 必须设超时：ReadLineCompatAsync 底下是**同步阻塞**的 ReadLine（.NET 6 的
+                //    StreamReader 没有带 CancellationToken 的 ReadLineAsync 重载）。不设超时的话，
+                //    局域网里任何一台机器开几个连接、每个连接一个字节都不发，就能把线程池线程
+                //    一直占着 —— 连接数不设上限，等于送给对方一条拖垮进程的路。
+                try
+                {
+                    client.ReceiveTimeout = ClientIdleTimeoutMs;
+                    client.SendTimeout = ClientIdleTimeoutMs;
+                }
+                catch { /* 个别实现不支持设置超时，退化为原来的行为 */ }
+
                 using var stream = client.GetStream();
                 using var reader = new StreamReader(stream, Encoding.ASCII, false, 2048, leaveOpen: true);
 
@@ -132,7 +188,10 @@ public sealed class QrFileShareServer : IDisposable
                     return;
                 }
 
-                if (!target.StartsWith("/" + _token, StringComparison.OrdinalIgnoreCase))
+                // ⛔ 必须比**整段**、不能用 StartsWith 前缀比：
+                //    前缀比意味着 `/TOKEN 后面随便接什么` 都算通过，令牌末尾被截断的 URL
+                //    同样能过。这里接受两种形态 —— `/TOKEN` 与 `/TOKEN/文件名`。
+                if (!MatchesToken(target))
                 {
                     await WriteStatusAsync(stream, "404 Not Found", token);
                     return;
@@ -197,6 +256,12 @@ public sealed class QrFileShareServer : IDisposable
         catch (Exception ex)
         {
             Core.AppLog.Warn("qrcode", "内容分享响应失败：" + ex.Message);
+        }
+        finally
+        {
+            // 与 AcceptLoopAsync 里的 Increment 配对。成功、失败、取消三条路都要还回去，
+            // 否则这个计数只会一直涨，最后把所有新连接都挡在门外。
+            Interlocked.Decrement(ref _activeClients);
         }
     }
 

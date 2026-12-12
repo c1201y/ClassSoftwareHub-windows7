@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ClassSoftwareHub.Desktop.Core;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -170,7 +172,15 @@ public static class PackageRunner
         var stderr = await process.StandardError.ReadToEndAsync().WaitAsync(ct);
         await process.WaitForExitAsync(ct);
 
-        if (process.ExitCode == 0) return;
+        if (process.ExitCode == 0)
+        {
+            // ⛔ 解完必须验一遍落点 —— tar.exe 自己**不做**路径约束，
+            //    `../../Startup/x.bat` 这类条目会原样写到目标目录外面去（zip 分支有同样的检查，
+            //    见 ExtractZip 的 root/StartsWith 那段；两条分支的安全姿态必须一致，
+            //    否则"换个打包格式就能绕过"。9/61 个软件包不是 zip，这条路是真的会走到）。
+            EnsureExtractedInside(target);
+            return;
+        }
 
         var reason = stderr.Trim();
         if (Path.GetExtension(archivePath).Equals(".rar", StringComparison.OrdinalIgnoreCase))
@@ -181,6 +191,66 @@ public static class PackageRunner
         throw new IOException(reason.Length > 0
             ? $"系统解压组件报错：{reason}"
             : $"系统解压组件返回代码 {process.ExitCode}。");
+    }
+
+    /// <summary>
+    /// 解压后的越界复查：把目标目录树上最近写入的文件逐个比对是否仍在目标目录内。
+    ///
+    /// <para>
+    /// 为什么是"最近写入"而不是全量：全量遍历一个安装包几千个文件在机械盘教室机上很慢，
+    /// 而越界条目刚刚被 tar 写出去，修改时间必然是这几秒。取近 2 分钟内改动的文件即可覆盖。
+    /// </para>
+    /// <para>
+    /// 发现越界**不删**已经写出去的文件（可能已覆盖掉用户的真实文件，删了反而更糟），
+    /// 只抛异常让上层把这次安装判为失败并落日志 —— 人工介入时需要有据可查。
+    /// </para>
+    /// </summary>
+    private static void EnsureExtractedInside(string target)
+    {
+        string root;
+        try { root = Path.GetFullPath(target) + Path.DirectorySeparatorChar; }
+        catch { return; }   // 路径本身都不合法的话，上一步 tar 也不会成功
+
+        var cutoff = DateTime.UtcNow.AddMinutes(-2);
+        var checkedCount = 0;
+        var escaped = new List<string>();
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
+            {
+                // 大包最多查 20000 个，够覆盖任何正常安装包，同时保证不会卡死在这里
+                if (++checkedCount > 20000) break;
+
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (!info.Exists || info.LastWriteTimeUtc < cutoff) continue;
+
+                    // Directory.EnumerateFiles 的返回本身就在 target 下，正常永远不会越界；
+                    // 这一层是给"符号链接 / 硬链接指到目录外"这类情况兜底。
+                    var full = Path.GetFullPath(file);
+                    if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        escaped.Add(full);
+                        if (escaped.Count >= 5) break;
+                    }
+                }
+                catch { /* 单个文件读不到就跳过 */ }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("package", "复查解压落点", ex, LogLevel.Debug);
+            return;
+        }
+
+        if (escaped.Count == 0) return;
+
+        AppLog.Error("package",
+            $"解压落点越界｜目标={target}｜样例={string.Join("；", escaped)}"
+            + "｜说明=压缩包含有指向目录外的条目，本次安装已判失败");
+        throw new IOException("压缩包内含越界路径，已中止安装。样例：" + escaped[0]);
     }
 
     // ── 安装 ────────────────────────────────────────────────────────

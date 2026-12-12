@@ -69,9 +69,39 @@ public sealed partial class ToolHostPage : PageBase
         if (_host is { } pending && pending.IsSuspended)
         {
             try { pending.Resume(); } catch { }
+            // 复用的是已加载完的页面，不必再显示"正在加载"（显示出来反而闪一下）
+        }
+        else
+        {
+            // 新开一条渲染进程：WebView2 冷启动 + 页面加载实测 4~6 秒，
+            // 这段时间占位区是纯空白 —— 给个转圈和文字，别让用户以为卡死了。
+            ShowLoading("正在加载工具…");
         }
 
         _ = StartAsync();
+    }
+
+    /// <summary>显示加载提示（盖在网页占位区上）。</summary>
+    private void ShowLoading(string text)
+    {
+        try
+        {
+            LoadingText.Text = text;
+            LoadingPanel.IsVisible = true;
+            if (LoadingRing is { } ring) ring.IsActive = true;
+        }
+        catch { /* 提示显示不出来不影响加载本身 */ }
+    }
+
+    /// <summary>收起加载提示（网页就绪或走兜底时调）。</summary>
+    private void HideLoading()
+    {
+        try
+        {
+            LoadingPanel.IsVisible = false;
+            if (LoadingRing is { } ring) ring.IsActive = false;
+        }
+        catch { }
     }
 
     public override void OnNavigatedFrom()
@@ -174,6 +204,9 @@ public sealed partial class ToolHostPage : PageBase
                 if (ok)
                 {
                     AppLog.Step("tool-host", "工具页加载完成｜状态=就绪");
+                    // ⚠️ 网页就绪后必须把加载提示收掉 —— 它是盖在占位区上的，
+                    //    不收掉会一直压在网页上面（2026-12-10 加，见 ToolHostPage.axaml 的注释）。
+                    OnUi(HideLoading);
                     return;
                 }
 
@@ -243,6 +276,9 @@ public sealed partial class ToolHostPage : PageBase
         if (_settled) return;
         _settled = true;
         AppLog.Step("tool-host", $"回退原生页｜原因={reason}");
+
+        // 回退时也要把加载提示收掉，否则它会盖在回退后的原生页上
+        HideLoading();
 
         TeardownHost();
 

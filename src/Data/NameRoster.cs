@@ -330,6 +330,13 @@ public static class NameRoster
         [Out] char[]? wideCharStr, int wideCharCount);
 
     // ── Excel：读第一个工作表的"内容最多的那一列" ────────────────
+
+    /// <summary>压缩包条目数上限（压缩炸弹防护①）。正常名单 xlsx 只有十来个条目。</summary>
+    private const int MaxZipEntries = 512;
+
+    /// <summary>累计解压字节上限（压缩炸弹防护②）：名单里用到的 XML 加起来撑死几 MB。</summary>
+    private const long MaxUncompressedBytes = 32L * 1024 * 1024;
+
     private static List<string> ReadXlsx(string path)
     {
         var result = new List<string>();
@@ -337,6 +344,20 @@ public static class NameRoster
         {
             using var zip = ZipFile.OpenRead(path);
             XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+            // ⛔ 压缩炸弹防护：xlsx 就是个 zip，一个 100 KB 的恶意文件可以把
+            //    sharedStrings.xml 声明成好几个 GB —— 直接 XDocument.Load 就是一次 OOM。
+            //    DocxDocParser 早就按「条目数 + 累计声明体积 + 实际读取再卡一道」防过
+            //    （见那边 MaxZipEntries / MaxUncompressedBytes 的注释），名单这条路是漏的，
+            //    而名单文件是用户从别处拷来的，比自己写的文档更需要这道闸。
+            if (zip.Entries.Count > MaxZipEntries) return result;
+
+            long declaredTotal = 0;
+            foreach (var e in zip.Entries)
+            {
+                declaredTotal += e.Length;
+                if (declaredTotal > MaxUncompressedBytes) return result;
+            }
 
             var shared = ReadSharedStrings(zip, ns);
 

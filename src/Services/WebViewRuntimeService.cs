@@ -72,8 +72,11 @@ public sealed class WebViewRuntimeService
             //    1.0.1587.40，**没有这个属性** —— 而该版本本来就不加载浏览器扩展，语义等价，故省略。
         };
 #if DEBUG
-        // 开发期：暴露一个 CDP 调试口，方便外壳侧排查注入/样式问题
-        options.AdditionalBrowserArguments = "--remote-debugging-port=9333";
+        // 开发期：暴露一个 CDP 调试口，方便外壳侧排查注入/样式问题。
+        // ⛔ 只在 DEBUG 下开，且**绑回环**：CDP 端口没有任何鉴权，
+        //    绑 0.0.0.0 等于把外壳浏览器的完整控制权开放给整个局域网。
+        //    （原来这里写的是 "--remote-debugging-port=9333"，默认绑所有网卡。）
+        options.AdditionalBrowserArguments = "--remote-debugging-port=9333 --remote-debugging-address=127.0.0.1";
 #endif
         // ⚠️ 移植说明：旧 SDK 的入口是 CreateAsync（新 SDK 才叫 CreateWithOptionsAsync），
         //    参数一致（browserExecutableFolder / userDataFolder / options）。

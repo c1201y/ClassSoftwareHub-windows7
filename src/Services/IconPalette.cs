@@ -37,7 +37,11 @@ public static class IconPalette
     private const int SampleSize = 48;
 
     /// <summary>⛔ 共用一个 HttpClient：每次 new 会积压 socket（列表页一次预热几十个）。</summary>
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2.5) };
+    // ⛔ 必须走 Core.HttpTls.Handler：这里取的是 GitHub / jsDelivr 上的 **https** 图标，
+    //    而 Win7 的 Schannel 默认不协商 TLS 1.2 —— 不显式指定的裸 HttpClient 在没打补丁的
+    //    教室机上握手必失败，症状是"图标主色永远取不到"（而且静默：取色失败本来就是允许的）。
+    private static readonly HttpClient Http =
+        new(Core.HttpTls.Handler()) { Timeout = TimeSpan.FromSeconds(2.5) };
 
     /// <summary>缓存里已有的颜色（**同步**给）。用来让详情页一进来就是最终色，别先刷强调色再跳。</summary>
     public static bool TryGetCached(string? url, out Color color)

@@ -297,6 +297,15 @@ public sealed partial class SettingsPage : PageBase
     public override void OnNavigatedFrom()
     {
         App.Content.Changed -= OnContentChanged;
+
+        // 防抖计时器收尾：离开页面时把还没落盘的那次**立刻做掉**，别把用户刚拖出来的值丢掉。
+        if (_backdropApplyTimer is { IsEnabled: true })
+        {
+            _backdropApplyTimer.Stop();
+            BackdropApplyTimer_Tick(null, EventArgs.Empty);
+        }
+        _settleTimer?.Stop();
+
         base.OnNavigatedFrom();
     }
 
@@ -1309,9 +1318,12 @@ public sealed partial class SettingsPage : PageBase
 
     private static string FormatSize(long bytes)
     {
-        if (bytes >= 1024 * 1024 * 1024) return $"{bytes / 1024.0 / 1024 / 1024:0.0#} GB";
-        if (bytes >= 1024 * 1024) return $"{bytes / 1024.0 / 1024:0.0#} MB";
-        if (bytes >= 1024) return $"{bytes / 1024.0:0} KB";
+        // ⚠️ 常量必须带 L：`1024 * 1024 * 1024` 三个操作数都是 int，整个乘积按 int 求值。
+        //    1 GiB 刚好没溢出，但改成 2048 就变成负数，所有体积都会退化成 "B"。
+        //    仓库里 AppLog.Size / UpdateModels 用的都是 1024L 写法，这里对齐。
+        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024 / 1024:0.0#} GB";
+        if (bytes >= 1024L * 1024) return $"{bytes / 1024.0 / 1024:0.0#} MB";
+        if (bytes >= 1024L) return $"{bytes / 1024.0:0} KB";
         return $"{bytes} B";
     }
 
@@ -1512,6 +1524,25 @@ public sealed partial class SettingsPage : PageBase
 
     /// <summary>一键清除：删掉全部旧版本缓存目录（当前正在用的保留），先确认再后台执行。</summary>
     private async void ClearCache_Click(object? sender, RoutedEventArgs e)
+    {
+        // ⛔ async void 漏出去的异常没人接：Release 下被全局兜底吞掉（用户看到对话框
+        //    一直不关、什么也没发生），DEBUG 下直接带走进程。
+        //    这个方法里 CacheHome.Scan() 要遍历磁盘目录 —— 教室机上有受管权限、
+        //    有杀软占用，UnauthorizedAccessException / IOException 都不是罕见情况，
+        //    而且它们发生在第一行，连后面的 try 都碰不到。整段兜住。
+        try
+        {
+            await ClearCacheCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Exception("cache", ex, "清除旧版本缓存");
+            try { await ShowCacheMessageAsync("清除缓存失败", ex.Message, "关闭"); }
+            catch { /* 连提示都弹不出来就只能记日志了 */ }
+        }
+    }
+
+    private async Task ClearCacheCoreAsync()
     {
         var stale = Services.CacheHome.Scan().Where(x => !x.IsCurrent).ToList();
 
@@ -2107,19 +2138,60 @@ public sealed partial class SettingsPage : PageBase
     {
         if (_loading) return;
         App.Settings.Current.BackdropImageBlur = Math.Clamp(e.NewValue, 0, Platform.BackdropImage.MaxBlur);
-        App.Settings.Save();
         RefreshBackdropImageLabels();
-        ReapplyBackdropImage();
+        ScheduleBackdropReapply();
     }
 
     private void BackdropDim_Changed(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (_loading) return;
         App.Settings.Current.BackdropImageDim = Math.Clamp(e.NewValue, 0, Platform.BackdropImage.MaxDim);
-        App.Settings.Save();
         RefreshBackdropImageLabels();
-        ReapplyBackdropImage();
+        ScheduleBackdropReapply();
     }
+
+    /// <summary>
+    /// 背景图模糊 / 暗化的落盘 + 重绘防抖。
+    ///
+    /// <para>
+    /// ⛔ 2026-12-09（性能）：原来这两个滑杆的 <c>ValueChanged</c> 里直接调
+    /// <c>App.Settings.Save()</c> + <c>ReapplyBackdropImage()</c>。拖动一次会发 50~100 个事件，
+    /// 每一个都是：
+    ///   ① 整份 AppSettings 序列化成 JSON → 写临时文件 → <c>File.Replace</c>（机械盘 + 杀软下每次几十毫秒，**同步**在 UI 线程）；
+    ///   ② <c>BackdropImage.Invalidate()</c> 清空缓存 → <c>SetBackdrop("image")</c> → **重新解码一张 4K JPEG** 并重建
+    ///      <c>RenderTargetBitmap</c>。
+    /// 合计是"拖一下滑杆，UI 卡好几百毫秒"。而这期间中间值**没有任何人需要**——
+    /// 老师要的只是松手之后的那个值。
+    /// </para>
+    /// <para>
+    /// 所以改成：标签文字照旧即时刷新（拖的时候能看到数字在动），落盘和重绘等停手 350ms 再做一次。
+    /// 用的是本页已有的 <see cref="_settleTimer"/> 模式，不额外引依赖。
+    /// </para>
+    /// </summary>
+    private void ScheduleBackdropReapply()
+    {
+        _backdropApplyTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _backdropApplyTimer.Stop();
+        _backdropApplyTimer.Tick -= BackdropApplyTimer_Tick;
+        _backdropApplyTimer.Tick += BackdropApplyTimer_Tick;
+        _backdropApplyTimer.Start();
+    }
+
+    private void BackdropApplyTimer_Tick(object? sender, EventArgs e)
+    {
+        _backdropApplyTimer?.Stop();
+        try
+        {
+            App.Settings.Save();
+            ReapplyBackdropImage();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("ui", "应用背景图参数", ex, LogLevel.Debug);
+        }
+    }
+
+    private DispatcherTimer? _backdropApplyTimer;
 
     private void BackdropBlurRecommend_Click(object? sender, RoutedEventArgs e)
         => BackdropBlurSlider.Value = Platform.BackdropImage.RecommendedBlur;

@@ -395,8 +395,10 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
         Rect32 switchHit;        // 权限不一致时「切换到课件窗口」按钮的命中区（与 jumpHit 互斥）
         Rect32 collapseHit;      // 小窗右上角那个"收回"箭头，点它就把卡片贴回屏幕边
         bool showingCard;
-        // 状态推送比窗口早到时记一笔（见 Wake / Run）：窗口一建好就补一次 ApplyPending。
-        volatile bool wakePending;
+        // ⚠️ 2026-12-08：原先这里有个 `volatile bool wakePending`，注释说它是"状态比窗口早到时
+        //    记一笔、等窗口建好补一次"的标记。但实际代码**只写不读** —— 窗口建好之后那段
+        //    无条件调了一次 ApplyPending()，补的动作本来就不依赖这个标记（构建时 CS0414 也报了）。
+        //    删掉标记，保留"建窗后补一次"这个真实行为（见 Run 里的注释）。
         // ApplyPending 跑过几次（诊断用）：卡片不显示时，用来区分"状态没送到"和"送到了但判成不显示"。
         int applyCount;
         // 已经真正应用过的那份状态的哈希。唤醒消息（PostMessage）万一丢了，引擎按哈希去重不会再推，
@@ -614,8 +616,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             // 窗口还没建出来（引擎的第一次状态推送常常比卡片线程早几个毫秒）。**不能就这样丢掉**：
             // 引擎按状态哈希去重，同一个状态不会推第二次，丢掉之后卡片会一直停在初始状态
             // （停在 DeckOpen=false → 屏幕上永远不显示），表现就是老师报的"我开 PPT 卡片没出来"。
-            // 记一笔，等窗口建好立刻补一次（见 Run）。
-            wakePending = true;
+            // 这条消息确实没法送出去了 —— 但 Run() 在窗口建好后**无条件**补一次 ApplyPending()，
+            // 所以最早那份状态依然会落地（这也是为什么这里不需要另记标记）。
+            Log?.Invoke("wake: 窗口未就绪（建窗后会补一次 ApplyPending）");
         }
 
         // ---- overlay thread ---------------------------------------------------
@@ -666,9 +669,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
                 ShowWindow(hwnd, SW_HIDE);
                 shown = false;
 
-                // 补一次：如果状态推送比窗口早到（被 Wake 记成 wakePending），它得在这里落地，
+                // 补一次：如果状态推送比窗口早到（那时 Wake 发不出消息），它得在这里落地，
                 // 否则卡片会一直不显示（引擎按哈希去重，不会再推同一个状态）。
-                wakePending = false;
+                // ⚠️ 这是**无条件**的一次，不依赖任何"有没有早到"的标记 —— 早到与否都补得起。
                 try { ApplyPending(); }
                 catch (Exception ex)
                 {

@@ -36,7 +36,16 @@ namespace ClassSoftwareHub.Desktop.SlideSync
                 try
                 {
                     // 已经开着的套件会把这个文件接过去（和双击文件关联的效果一样）。
-                    Process.Start(new ProcessStartInfo(exe, Quote(path)) { UseShellExecute = true });
+                    //
+                    // ⛔ 不能用 `new ProcessStartInfo(exe, "\"" + path + "\"")` 拼命令行：
+                    //    Quote() 只是两头加引号，**不转义内部的引号**。path 是从
+                    //    SlideSyncApi 的 HTTP 请求体（JumpAsync）里来的，一个带 `"` 的
+                    //    文件名就能跳出参数位，往里塞 ` /f evil.ppt` 这类额外开关。
+                    //    ArgumentList 由运行时自己按 MSVCRT 规则加引号/转义，是唯一安全的写法。
+                    //    （UseShellExecute 与 ArgumentList 在 .NET 6 上兼容。）
+                    var psi = new ProcessStartInfo(exe) { UseShellExecute = true };
+                    psi.ArgumentList.Add(path);
+                    Process.Start(psi);
                     log?.Invoke("open deck: " + label + " (" + exe + ") " + path);
                     return;
                 }
@@ -51,12 +60,8 @@ namespace ClassSoftwareHub.Desktop.SlideSync
             }
 
             // Auto，或者指定套件不可用：系统文件关联是最后一道兜底。
+            // 这条只传文件名（没有额外参数可言），ShellExecute 自己处理引号，安全。
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-        }
-
-        static string Quote(string s)
-        {
-            return "\"" + s + "\"";
         }
 
         // ---- exe 定位 ----------------------------------------------------------

@@ -347,11 +347,40 @@ public static class StartupItems
 
     private static readonly JsonSerializerOptions AdminJson = new() { WriteIndented = true };
 
+    /// <summary>提权清单与结果文件所在的固定目录（与 <see cref="ApplyElevatedAsync"/> 里的一致）。</summary>
+    private static string ManifestDir => Path.Combine(SettingsStore.Dir, "startup");
+
+    /// <summary>
+    /// 提权助手用的最后一道闸：清单必须落在 <paramref name="expectedDir"/> 之下，且文件名固定。
+    ///
+    /// <para>
+    /// 与 <c>LeftoverCleaner.ApplyManifestElevated</c> 里的同名检查同一个思路：
+    /// 提权进程**只认自己安排的那份文件**，不接受任意路径。三条都过了才允许继续读。
+    /// </para>
+    /// </summary>
+    private static bool IsOwnManifest(string manifestPath, string expectedDir, string expectedName)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath)) return false;
+            if (!string.Equals(Path.GetFileName(manifestPath), expectedName, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var full = Path.GetFullPath(manifestPath);
+            var root = Path.GetFullPath(expectedDir) + Path.DirectorySeparatorChar;
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static async Task<string> ApplyElevatedAsync(StartupSource src, string name, bool enabled, CancellationToken ct)
     {
         try
         {
-            var dir = Path.Combine(SettingsStore.Dir, "startup");
+            var dir = ManifestDir;
             Directory.CreateDirectory(dir);
 
             var manifest = Path.Combine(dir, "admin-task.json");
@@ -421,6 +450,18 @@ public static class StartupItems
     public static void ApplyElevated(string manifestPath)
     {
         AdminResult result;
+
+        // ⛔⛔ 提权助手只能读**自己安排的那份清单**。
+        //    这个进程是以管理员身份起来的，而清单路径来自命令行参数 —— 不校验的话，
+        //    任何普通进程写一份「把某个开机项在 HKLM 里改掉」的清单，再借本程序弹一次 UAC
+        //    就能执行，等于把管理权限做成了公用工具。
+        //    LeftoverCleaner 早就按这个思路做全了（见那边的 IsInsideOrEqual + 文件名固定检查），
+        //    StartupItems / SystemRepair / PageFileService 三处是漏的，这里补齐。
+        if (!IsOwnManifest(manifestPath, ManifestDir, "admin-task.json"))
+        {
+            AppLog.Warning("startupitem", $"提权清单被拒绝｜原因=清单不在约定目录内或文件名不符｜清单={manifestPath}");
+            return;
+        }
 
         try
         {

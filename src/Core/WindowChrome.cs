@@ -100,9 +100,7 @@ public static class WindowChrome
     }
 
     private static long ReadStyle(IntPtr hwnd) =>
-        IntPtr.Size == 8
-            ? NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_STYLE).ToInt64()
-            : NativeMethodsEx.GetWindowLongW(hwnd, NativeMethodsEx.GWL_STYLE);
+        NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_STYLE).ToInt64();
 
     /// <summary>诊断日志（排查"幻影框架"用，只在出错/首次时写）。
     /// 失败分支传 <paramref name="level"/> = 警告，便于日志页按级别筛出异常路径。</summary>
@@ -129,18 +127,12 @@ public static class WindowChrome
             var remove = WsCaption | WsThickFrame | WsSysMenu | WsMinimizeBox | WsMaximizeBox
                          | WsBorder | WsDlgFrame;
 
-            if (IntPtr.Size == 8)
-            {
-                var style = NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_STYLE).ToInt64();
-                style = (style & ~(long)remove) | unchecked((uint)WsPopup);
-                _ = NativeMethodsEx.SetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_STYLE, new IntPtr(style));
-            }
-            else
-            {
-                var style = NativeMethodsEx.GetWindowLongW(hwnd, NativeMethodsEx.GWL_STYLE);
-                style = (style & ~remove) | WsPopup;
-                _ = NativeMethodsEx.SetWindowLongW(hwnd, NativeMethodsEx.GWL_STYLE, style);
-            }
+            // 走宽度自适应包装（内部按 IntPtr.Size 分流到 *LongPtrW / *LongW）。
+            // ⛔ 别再手写 IntPtr.Size 分支：同一件事在仓库里有两套写法，
+            //    必然出现"改了一处忘了另一处"，而 x86 包上一旦走到没改的那条就直接抛。
+            var style = NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_STYLE).ToInt64();
+            style = (style & ~(long)remove) | unchecked((uint)WsPopup);
+            _ = NativeMethodsEx.SetWindowLongPtr(hwnd, NativeMethodsEx.GWL_STYLE, new IntPtr(style));
 
             _ = NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
@@ -177,18 +169,10 @@ public static class WindowChrome
         {
             const long toolWindow = NativeMethods.WS_EX_TOOLWINDOW;   // 0x80，Win2000 起就有
 
-            if (IntPtr.Size == 8)
-            {
-                var ex = NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
-                if ((ex & toolWindow) != 0) return;
-                _ = NativeMethodsEx.SetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE, new IntPtr(ex | toolWindow));
-            }
-            else
-            {
-                var ex = NativeMethodsEx.GetWindowLongW(hwnd, NativeMethodsEx.GWL_EXSTYLE);
-                if ((ex & (int)toolWindow) != 0) return;
-                _ = NativeMethodsEx.SetWindowLongW(hwnd, NativeMethodsEx.GWL_EXSTYLE, ex | (int)toolWindow);
-            }
+            // 同上：走宽度自适应包装，别手写位宽分支。
+            var ex = NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64();
+            if ((ex & toolWindow) != 0) return;
+            _ = NativeMethodsEx.SetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE, new IntPtr(ex | toolWindow));
         }
         catch
         {

@@ -533,15 +533,28 @@ public sealed class SelfDrawnFrame
             var policy = NativeMethodsEx.DWMNCRP_DISABLED;
             var hr = NativeMethods.DwmSetWindowAttribute(
                 hWnd, NativeMethodsEx.DWMWA_NCRENDERING_POLICY, ref policy, sizeof(int));
-            _dwmPolicyApplied = true;
+
+            // ⛔ 只有真的成功才置位。原来无条件 `_dwmPolicyApplied = true` ——
+            //    而 Win7 恰好是这个属性**唯一真正生效**的系统（Aero 开着时 DWM 会自己画
+            //    标题栏按钮，跟自绘框架叠成两个关闭按钮）。在 Win7 上如果第一次调用因为
+            //    任何原因失败（窗口还没建好、DWM 刚切换合成状态），标志位被误置成"已应用"，
+            //    之后就再也不会重试 —— 正好把这台机器上的毛病永久留下。
+            //    失败时不置位，等下一次 WM_NCACTIVATE / WM_DWMCOMPOSITIONCHANGED 再试一次。
+            if (hr == 0) _dwmPolicyApplied = true;
 
             PortLog.Step(hr == 0
                 ? "窗口框架: 已要求 DWM 不绘制非客户区（DWMNCRP_DISABLED）—— 原生标题栏按钮不会再冒出来"
-                : $"窗口框架: DWM 非客户区策略设置返回 0x{hr:X8}（该系统不支持/已废弃，属正常）");
+                : $"窗口框架: DWM 非客户区策略设置返回 0x{hr:X8}（该系统不支持/已废弃，属正常；下次事件重试）");
         }
-        catch
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            // 拿不到 dwmapi 也不影响功能：GDI 那一路已经被回绝了
+            // 拿不到 dwmapi（Win7 精简版 / 经典主题没装 DWM 模块）也不影响功能：
+            // GDI 那一路已经被回绝了。**不置位**，DWM 恢复可用时还能再试。
+            PortLog.Step("窗口框架: 无 dwmapi（" + ex.GetType().Name + "），跳过 DWM 非客户区策略");
+        }
+        catch (Exception ex)
+        {
+            PortLog.Step("窗口框架: 设置 DWM 非客户区策略失败（" + ex.GetType().Name + "），下次事件重试");
         }
     }
 

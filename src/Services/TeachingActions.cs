@@ -143,18 +143,73 @@ public static class TeachingActions
         if (_focusWatcher is not null) return;
 
         // 原版走 DispatcherQueue.GetForCurrentThread()；Avalonia 的 UI 调度器是单例 Dispatcher.UIThread。
+        //
+        // ⛔ 2026-12-09（性能）：这个计时器**从启动起就一直在跑**，3.3 拍/秒，
+        //    而它服务的「回桌面 / 关前台」是老师一周可能用两次的功能。
+        //    <see cref="EligibleAppWindow"/> 每拍要做 7 个 Win32 调用 + 2 个 StringBuilder + 2 个字符串，
+        //    实测约 2.5 万次分配/小时，纯垃圾。
+        //    这里做两件事：
+        //      ① 复用**同一个** StringBuilder 和类名缓冲，热路径上零分配；
+        //      ② 类名不在白名单里就不再去取标题（原来无条件取两次）。
+        //    ⚠️ 300ms 的节拍保持不变：它要接住"用户切了前台窗口"这个动作，
+        //       降频会让 ReturnFocus 还错人。
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+
+        // 复用的类名缓冲：这个计时器一直在跑，每拍 new 一个 StringBuilder 就是纯垃圾。
+        // 256 个 char 对窗口类名绰绰有余（真实类名很少超过 64）。
+        var classBuf = new char[256];
+
         timer.Tick += (_, _) =>
         {
             try
             {
                 var fg = NativeMethods.GetForegroundWindow();
-                if (EligibleAppWindow(fg)) _lastForeign = fg;
+                if (EligibleAppWindowHot(fg, classBuf)) _lastForeign = fg;
             }
             catch { }
         };
         timer.Start();
         _focusWatcher = timer;
+    }
+
+    /// <summary>
+    /// 焦点监视器专用的窗口类名判定：**零分配**版本。
+    ///
+    /// <para>
+    /// 与 <see cref="EligibleAppWindow"/> 的判据完全一致，只是把「取类名 / 取标题」这两步
+    /// 换成复用缓冲区 + 先判类名再决定要不要取标题。供 300ms 的焦点监视器使用。
+    /// </para>
+    /// <para>
+    /// ⚠️ 必须与 <see cref="EligibleAppWindow"/> 保持同步：两处判据一旦漂了，
+    ///    会出现"监视器认的窗口和真正关窗口时认的不一样"，表现是关错窗口。
+    /// </para>
+    /// </summary>
+    private static bool EligibleAppWindowHot(IntPtr hwnd, char[] buffer)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            if (!NativeMethods.IsWindowVisible(hwnd)) return false;
+            if (NativeMethods.IsIconic(hwnd)) return false;
+            if (IsOurApp(hwnd)) return false;
+            if (NativeMethodsEx.GetWindow(hwnd, NativeMethodsEx.GW_OWNER) != IntPtr.Zero) return false;
+            if ((NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return false;
+
+            // 先只取类名：命中 shell 白名单直接否掉，省掉后面取标题那次调用
+            var n = NativeMethodsEx.GetClassNameInto(hwnd, buffer);
+            if (n > 0)
+            {
+                var cls = new ReadOnlySpan<char>(buffer, 0, n);
+                foreach (var shell in ShellClassNames)
+                    if (cls.SequenceEqual(shell)) return false;
+            }
+
+            return TitleOf(hwnd).Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>该把焦点还给谁：前台要是干净的应用窗口就用它，否则按 z 序找。</summary>
@@ -771,7 +826,7 @@ public static class TeachingActions
             if (!NativeMethods.IsWindowVisible(hwnd)) return false;
             if (IsOurApp(hwnd)) return false;
             if (NativeMethodsEx.GetWindow(hwnd, NativeMethodsEx.GW_OWNER) != IntPtr.Zero) return false;
-            if ((NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return false;
+            if ((NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return false;
 
             var cls = ClassNameOf(hwnd);
             if (ShellClassNames.Contains(cls)) return false;
@@ -851,7 +906,7 @@ public static class TeachingActions
             if (NativeMethods.IsIconic(hwnd)) return false;                        // 最小化的不算"正在看"
             if (IsOurApp(hwnd)) return false;                        // 别关自己（含我们的其它实例）
             if (NativeMethodsEx.GetWindow(hwnd, NativeMethodsEx.GW_OWNER) != IntPtr.Zero) return false;   // 有主的（弹窗之类）跟着主人走
-            if ((NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return false;
+            if ((NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return false;
 
             var cls = ClassNameOf(hwnd);
             if (ShellClassNames.Contains(cls)) return false;
@@ -890,7 +945,7 @@ public static class TeachingActions
                 if (!NativeMethods.IsWindowVisible(hwnd)) return true;
                 if (NativeMethods.IsIconic(hwnd)) return true;
                 if (IsOurApp(hwnd)) return true;
-                if ((NativeMethodsEx.GetWindowLongPtrW(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return true;
+                if ((NativeMethodsEx.GetWindowLongPtr(hwnd, NativeMethodsEx.GWL_EXSTYLE).ToInt64() & WsExToolWindow) != 0) return true;
                 if (NativeMethodsEx.GetWindow(hwnd, NativeMethodsEx.GW_OWNER) != IntPtr.Zero) return true;       // 有主的窗口跟着主人一起收
                 var cls = ClassNameOf(hwnd);
                 if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;

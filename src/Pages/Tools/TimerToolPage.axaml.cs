@@ -106,7 +106,12 @@ public sealed partial class TimerToolPage : PageBase
 
         // ⚠️ 只停本页自己的秒表与闪烁，**不停倒计时** —— 停了就不响了，正是这次要修的病。
         //    倒计时的生命周期由 ClassroomTimer 自己管。
+        //
+        // ⛔ 秒表定时器必须在这里一起停：本页是被 Frame 缓存的，Unloaded 之后如果
+        //    _timer 还在 100ms 一拍地跑，UpdateDisplay() 会往**已经脱离可视树**的控件里写，
+        //    既白烧 CPU，也可能在控件已释放后触发异常。
         _blink.Stop();
+        _timer.Stop();
         Services.TimerAlarm.Stop();
         Display.Opacity = 1;
     }

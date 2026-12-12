@@ -346,11 +346,14 @@ public static class NoticeFeed
 
     private static HttpClient CreateClient()
     {
+        // ⛔ SslProtocols 必须显式给（HttpTls.SslOptions）：Win7 的 Schannel 默认不协商 TLS 1.2。
+        //    这里用的是 SocketsHttpHandler，所以走 SslOptions 而不是 HttpTls.Handler。
         var client = new HttpClient(new SocketsHttpHandler
         {
             ConnectTimeout = TimeSpan.FromSeconds(6),
             AutomaticDecompression = DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            SslOptions = HttpTls.SslOptions(),
         })
         {
             Timeout = TimeSpan.FromSeconds(12),

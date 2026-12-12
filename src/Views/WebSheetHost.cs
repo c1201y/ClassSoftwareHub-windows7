@@ -117,7 +117,14 @@ internal sealed class WebSheetHost : IDisposable
         {
             core.Settings.AreDefaultContextMenusEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
+            // ⛔ 正式版必须关掉 DevTools：本宿主导航的是**任意第三方页面**（ShowWebSheet 收任意 http/https），
+            //    开着 DevTools 等于给本机任何进程一条查看/驱动该页面的通道，
+            //    而这个页面里注入着 shell-shim.js（外壳桥）。只在 DEBUG 下打开。
+#if DEBUG
             core.Settings.AreDevToolsEnabled = true;          // 开发期方便调试
+#else
+            core.Settings.AreDevToolsEnabled = false;
+#endif
             core.Settings.IsSwipeNavigationEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
             core.Settings.IsPasswordAutosaveEnabled = false;
@@ -170,6 +177,10 @@ internal sealed class WebSheetHost : IDisposable
 
             NativeMethods.SetWindowPos(_child, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 
+            // ⛔ 重新显示时也要把宿主子窗口放出来 —— Hide/HideChildWindow 把它藏起来过，
+            //    只恢复 Controller.IsVisible 是看不见的（子窗口还是隐藏状态）。
+            ShowChildWindow();
+
             if (_controller is { } c)
             {
                 c.RasterizationScale = scale > 0 ? scale : 1.0;
@@ -183,7 +194,47 @@ internal sealed class WebSheetHost : IDisposable
 
     public void Hide()
     {
+        // 先藏原生子窗口（不依赖 COM），再关控制器 —— 顺序反过来时，
+        // 控制器那句一旦抛异常，子窗口就永远藏着不动了。
+        HideChildWindow();
         try { if (_controller is { } c) c.IsVisible = false; } catch { }
+    }
+
+    /// <summary>
+    /// 把承载 WebView2 的**原生子窗口**收起来。
+    ///
+    /// <para>
+    /// ⛔⛔ 2026-12-10（实机测试发现的 bug）：原来 <see cref="Hide"/> 和 <see cref="SuspendAsync"/>
+    /// 只设了 <c>Controller.IsVisible = false</c>，**没有动 <c>_child</c> 那个 WS_CHILD 子窗口**。
+    /// 而 <c>_child</c> 创建时带 <c>WS_VISIBLE</c>，位置由外边 SetWindowPos 摆成整个内容区大小 ——
+    /// 结果就是：离开网页工具页（比如点「首页」）之后，主窗口的内容区**仍被那块网页盖着**，
+    /// 用户看到的是"导航高亮变了，页面却没换"。实测必现。
+    /// </para>
+    /// <para>
+    /// 为什么控制器不可见不够：<c>CoreWebView2Controller.IsVisible</c> 只影响**它自己**是否绘制，
+    /// 宿主 HWND 依然是可见的顶层/子窗口，而且它就压在 Avalonia 渲染出来的内容上面
+    /// （子窗口永远在父窗口的客户区之上绘制）。要真正让开，必须把宿主窗口一起隐藏。
+    /// </para>
+    /// </summary>
+    private void HideChildWindow()
+    {
+        try
+        {
+            // 0 = SW_HIDE（与 Platform/SidebarHitPad 里同一写法，不额外引常量）
+            if (_child != IntPtr.Zero) NativeMethods.ShowWindow(_child, 0);
+        }
+        catch { /* 隐藏失败顶多还是盖着，不能因此把别的流程带崩 */ }
+    }
+
+    /// <summary>把宿主子窗口重新显示出来（<see cref="HideChildWindow"/> 的逆操作）。</summary>
+    private void ShowChildWindow()
+    {
+        try
+        {
+            // SW_SHOWNOACTIVATE：显示但不抢前台（网页工具不该把焦点从主界面拿走）
+            if (_child != IntPtr.Zero) NativeMethods.ShowWindow(_child, NativeMethodsUtil.SW_SHOWNOACTIVATE);
+        }
+        catch { }
     }
 
     // ── 内存回收（自上游 dv1.2.2 移植，2026-11-14）──────────────────────────
@@ -217,6 +268,14 @@ internal sealed class WebSheetHost : IDisposable
     public async Task<bool> SuspendAsync()
     {
         if (_disposed || IsSuspended) return false;
+
+        // ⛔⛔ 2026-12-10（实机修复）：**隐藏宿主子窗口必须是第一件事**，且必须在任何
+        //    COM 调用之前 —— 实测这条路径会抛
+        //    "Unable to cast COM object ... ICoreWebView2Controller ... E_NOINTERFACE"，
+        //    而它以前被包在 try 里、写在 COM 调用之后，于是**一次都没执行到隐藏**，
+        //    网页就一直盖在别的页面上。
+        //    隐藏子窗口只用 user32::ShowWindow，跟 WebView2 的 COM 状态无关，不会失败。
+        HideChildWindow();
 
         try
         {
@@ -271,6 +330,9 @@ internal sealed class WebSheetHost : IDisposable
 
 
             try { if (_controller is { } c) c.IsVisible = true; } catch { }
+
+            // 宿主子窗口同样要放出来（见 HideChildWindow 的说明）
+            ShowChildWindow();
 
             IsSuspended = false;
             ClassSoftwareHub.Desktop.Core.AppLog.Step("webview", "网页浮层已恢复");

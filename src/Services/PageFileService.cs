@@ -307,9 +307,10 @@ public static class PageFileService
         if (plansChanged && !automatic && PageFileRules.ValidateAll(plans) is { } invalid)
             return new PageFileApplyResult(false, invalid);
 
+        // ⚠️ 文件名前缀必须与 ApplyElevated 里 IsOwnTempManifest 校验的前缀完全一致：
+        //    提权进程只接受「%TEMP%\csh-pagefile-*.json」，改成别的名字会让自己的助手拒绝执行。
         var manifest = Path.Combine(Path.GetTempPath(), $"csh-pagefile-{Guid.NewGuid():N}.json");
         var outcome = manifest + ".result";
-
         try
         {
             await File.WriteAllTextAsync(manifest,
@@ -397,9 +398,56 @@ public static class PageFileService
     /// 由 <c>App</c> 在启动最前面接管：读清单 → 写注册表 → 重读校验 → 写回结果文件 → 退出。
     /// ⛔ 不建界面、不碰单实例、不弹窗。
     /// </summary>
+    /// <summary>
+    /// 提权助手用的闸：清单必须是本程序写到**当前临时目录**下的 <c>csh-pagefile-*.json</c>。
+    ///
+    /// <para>
+    /// 这里不能用「固定文件名」那一套（StartupItems / SystemRepair 用的是固定名），
+    /// 因为页面文件这份清单每次都是临时生成的、带 GUID 才不互相覆盖。所以改成
+    /// **目录 + 名字前缀**两道：目录必须是本进程的 <see cref="Path.GetTempPath"/>，
+    /// 文件名必须是 <c>csh-pagefile-</c> 开头、<c>.json</c> 结尾。
+    /// </para>
+    /// </summary>
+    private static bool IsOwnTempManifest(string manifestPath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath)) return false;
+
+            var name = Path.GetFileName(manifestPath);
+            if (!name.StartsWith("csh-pagefile-", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return false;
+
+            var full = Path.GetFullPath(manifestPath);
+            var temp = Path.GetFullPath(Path.GetTempPath());
+            if (!temp.EndsWith(Path.DirectorySeparatorChar)) temp += Path.DirectorySeparatorChar;
+            if (!full.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) return false;
+
+            // 再做一次"确实只有一层文件名"的检查，排除 temp\sub\x.json 这类构造
+            var relative = full.Substring(temp.Length);
+            return relative.IndexOf(Path.DirectorySeparatorChar) < 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static void ApplyElevated(string manifestPath)
     {
         PageFileResult result;
+
+        // ⛔⛔ 只认本程序自己写到 %TEMP% 的那份清单：文件名前缀固定 + 所在目录必须是
+        //    当前进程的临时目录。本方法是**提权进程**，manifestPath 来自命令行，
+        //    不校验就等于让任意路径的 json 都能驱动一次管理员级注册表写入。
+        //    （任务字段本身还有 ValidateTaskForElevation 全量重校验，但「清单来源可信」
+        //      是另一条独立的防线 —— LeftoverCleaner / StartupItems / SystemRepair 都按
+        //      同一套写：先卡来源，再卡内容。）
+        if (!IsOwnTempManifest(manifestPath))
+        {
+            AppLog.Warning("pagefile", $"提权清单被拒绝｜原因=清单不在临时目录内或文件名不符｜清单={manifestPath}");
+            return;
+        }
 
         try
         {

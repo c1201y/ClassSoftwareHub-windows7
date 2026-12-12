@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 
 namespace ClassSoftwareHub.Desktop.Services;
@@ -872,9 +873,12 @@ public sealed class SettingsStore
     private bool _loadFailed;
 
     /// <summary>
-    /// Save 会被 UI 线程和各种后台任务同时调用（主题切换、下载完成、语言设置……），
-    /// 而它共用同一个 <c>settings.json.tmp</c>。两路同时写同一个临时文件会互相截断/占用，
-    /// 轻则本次保存失败，重则把半个 JSON 换到正式文件上。整段串行化。
+    /// Save 会被 UI 线程和各种后台任务同时调用（主题切换、下载完成、语言设置……）。
+    /// 整段串行化，避免本进程内两路同时改写临时文件 / 同时 File.Replace。
+    ///
+    /// <para>
+    /// ⚠️ 跨进程不受这把锁保护 —— 那一路由「临时文件名带 GUID」解决，见 <see cref="SaveCore"/>。
+    /// </para>
     /// </summary>
     private readonly object _saveGate = new();
 
@@ -958,238 +962,80 @@ public sealed class SettingsStore
 
     /// <summary>
     /// 把「后来才加进侧边栏的模块」补给老用户，每批只补一次（用 <see cref="AppSettings.SidebarModulesRevision"/> 记账）。
-    ///   · revision 1（音量调节）：插在讲台动作类前面（工具 → 音量 → 动作），不打断用户已经排好的顺序；
-    ///   · revision 2（屏幕亮度）：紧挨着音量后面放（这俩是一对儿），
-    ///     用户如果自己把音量删了，就还是插在动作类前面。
+    ///
+    /// <para>
+    /// 记账机制说明：<c>SidebarModulesRevision</c> 是单调递增的版本号，<c>&lt; N</c> 才执行第 N 批。
+    /// <b>已经记成 N 的存档不会再进第 N 批</b>，所以迁移逻辑一旦发出去就改不动了 ——
+    /// 要改只能新开一个号。这不是洁癖：老代码里真的因为「直接改 rev4」而返工过一次（见下方表格注释）。
+    /// </para>
+    ///
+    /// <para>
+    /// ⚠️ 这张表就是全部迁移逻辑。以前是 9 段各约 25 行的复制粘贴（每加一个模块就再抄一段），
+    /// 加模块的人要在九段几乎一样的代码里找到"该照哪段改"，改错一次就是一次发版事故。
+    /// 现在只加一行数据：<c>(版本号, 模块 id, 摆放规则, 附加条件)</c>。
+    /// </para>
     /// </summary>
     private void EnsureNewSidebarModules()
     {
+        // 列定义：版本号 | 模块 id | 锚点（null = 不用锚点）| 锚点缺席时的落位 | 附加条件（null = 无条件）
+        //
+        // ⚠️ 「锚点缺席时的落位」必须**逐行显式写出来**，不要靠某一行的隐含默认：
+        //    rev2（亮度）锚点是 volume，音量被删了就退回「动作类之前」；
+        //    rev9（重启资源管理器）锚点是 explorer，没有 explorer 时原逻辑是**追加到末尾**。
+        //    这两行的备用落位本来就不同 —— 共用一个默认值就会把其中一个改错。
+        var steps = new (int Revision, string Id, string? Anchor, Placement Fallback, Func<bool>? When)[]
+        {
+            // rev1（音量）：插在讲台动作类前面（工具 → 音量 → 动作），不打断用户已排好的顺序
+            (1, "volume", null, Placement.BeforeFirstAction, null),
+
+            // rev2（屏幕亮度）：紧挨着音量后面（这俩是一对儿）；用户把音量删了，就退回插在动作类前
+            (2, "brightness", "volume", Placement.BeforeFirstAction, null),
+
+            // rev3（虚拟键盘）：放在讲台动作类最前面 —— 键盘是上课最常用的那一下
+            (3, "keyboard", null, Placement.BeforeFirstAction, null),
+
+            // rev4（文件快搜）：跟「图片取色 / 编码」这些一次性工具排在一起，插在动作类最前
+            (4, "file-search", null, Placement.BeforeFirstAction, null),
+
+            // rev5（二维码分享）：摆在学科工具之后、动作按钮之前，跟学科工具一样是单开小窗的用法。
+            //    ⛔ 别指望重跑 —— 存档里已经记成 4 的用户不会再进 rev4 那段，改 rev4 是白改。
+            (5, "tool-qrcode", null, Placement.BeforeFirstAction, null),
+
+            // rev6（Markdown 工具）：与 rev5 同理，必须单开一个号
+            (6, "tool-markdown", null, Placement.BeforeFirstAction, null),
+
+            // rev7（自由视角）：同上
+            (7, "free-view", null, Placement.BeforeFirstAction, null),
+
+            // rev8（快捷应用）：只有真的添加过应用才补 —— 侧边栏位置很贵，空栏不占位。
+            //    老存档里加过快捷应用但清单里没有 pinned-apps（那个年代本地还没有
+            //    SidebarModuleKinds.Pinned，插入是悬空 id），照上游 rev14 的写法插在最前面。
+            (8, "pinned-apps", null, Placement.AtStart, () => HasPinnedApps()),
+
+            // rev9（重启资源管理器）：插在 explorer 之后（上游 0f0f2d4 的对应段落）。
+            //    ⚠️ 原逻辑是「没有 explorer 就 Add 到末尾」，不是"挪到动作类前面"——别改。
+            //    已有该模块的不动，用户删了也尊重（revision 挡重跑）。
+            (9, "restart-explorer", "explorer", Placement.Append, null),
+        };
+
         var changed = false;
 
-        if (Current.SidebarModulesRevision < 1)
+        foreach (var step in steps)
         {
+            if (Current.SidebarModulesRevision >= step.Revision) continue;
+
             try
             {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("volume"))
-                {
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("volume");
-                    else list.Insert(at, "volume");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
+                if (step.When is not { } when || when())
+                    InsertModule(step.Id, step.Anchor, step.Fallback);
             }
             catch (Exception ex)
             {
-                Log($"补侧边栏新模块失败: {ex.Message}");
+                // 单批出错不影响后续批次：宁可少补一个模块，也别让整段迁移中断
+                Log($"补侧边栏模块失败｜模块={step.Id}｜版本={step.Revision}｜{ex.Message}");
             }
 
-            Current.SidebarModulesRevision = 1;
-            changed = true;
-        }
-
-        if (Current.SidebarModulesRevision < 2)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("brightness"))
-                {
-                    var at = list.IndexOf("volume");                       // 有音量就跟它并排
-                    if (at >= 0) list.Insert(at + 1, "brightness");
-                    else
-                    {
-                        at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                        if (at < 0) list.Add("brightness");
-                        else list.Insert(at, "brightness");
-                    }
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏新模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 2;
-            changed = true;
-        }
-
-        if (Current.SidebarModulesRevision < 3)
-        {
-            // revision 3（虚拟键盘）：放在讲台动作类最前面 —— 键盘是上课最常用的那一下。
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("keyboard"))
-                {
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("keyboard");
-                    else list.Insert(at, "keyboard");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏新模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 3;
-            changed = true;
-        }
-
-        if (Current.SidebarModulesRevision < 4)
-        {
-            // revision 4（文件快搜）：插在工具类最后、讲台动作类最前，
-            // 跟「图片取色 / 编码」这些一次性工具排在一起。
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("file-search"))
-                {
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("file-search");
-                    else list.Insert(at, "file-search");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏新模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 4;
-            changed = true;
-        }
-
-        // ⚠️ rev5（自上游 dv1.2.3-insider1.1 移植）：补入「二维码分享」侧边栏模块。
-        //    ⛔ 迁移逻辑一次改不到位就补一个号，别指望重跑 —— 存档里已经记成 4 的用户
-        //    不会再进 rev4 那段，改 rev4 是白改（上游在同一件事上返工过一次，见 AGENTS.md §1.6）。
-        if (Current.SidebarModulesRevision < 5)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("tool-qrcode"))
-                {
-                    // 摆在学科工具之后、动作按钮之前：它跟学科工具一样是「单开一扇小窗」的用法
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("tool-qrcode");
-                    else list.Insert(at, "tool-qrcode");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏二维码分享模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 5;
-            changed = true;
-        }
-
-        // ⚠️ rev6（自上游 dv1.2.3-insider1.1 移植）：补入「Markdown 工具」侧边栏模块。
-        //    与 rev5 同理，必须单开一个号 —— 已经记成 5 的存档不会再进 rev5 那段。
-        if (Current.SidebarModulesRevision < 6)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("tool-markdown"))
-                {
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("tool-markdown");
-                    else list.Insert(at, "tool-markdown");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏 Markdown 模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 6;
-            changed = true;
-        }
-
-        // ⚠️ rev7（自上游 dv1.2.3-insider1.2 移植）：补入「自由视角」侧边栏模块。
-        //    同上，必须单开一个号。
-        if (Current.SidebarModulesRevision < 7)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-
-                if (!list.Contains("free-view"))
-                {
-                    var at = list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
-                    if (at < 0) list.Add("free-view");
-                    else list.Insert(at, "free-view");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏自由视角模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 7;
-            changed = true;
-        }
-
-        // ⚠️ rev8（自上游 insider1.4 rev14 对齐）：补入「快捷应用」侧边栏模块。
-        //    老存档里已经添加过快捷应用、但清单里没有 pinned-apps（那个年代本地还没有
-        //    SidebarModuleKinds.Pinned，插入是悬空 id，见 SidebarAppsPage.AfterPinnedChanged 的旧注释）
-        //    —— 现在模块存在了，照上游 rev14 的写法插在最前面；没添加过应用的不补，
-        //    侧边栏位置很贵，空栏不占位。
-        if (Current.SidebarModulesRevision < 8)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-                if (Current.PinnedApps is { Count: > 0 } && !list.Contains("pinned-apps"))
-                {
-                    list.Insert(0, "pinned-apps");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏快捷应用模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 8;
-            changed = true;
-        }
-
-        // ⚠️ rev9（自上游 insider1.5 rev19 对齐）：补入「重启资源管理器」侧边栏模块。
-        //    上游把新模块按 revision 补给老存档；本地照同一机制插在 explorer 之后
-        //    （上游 0f0f2d4 的对应段落）。已有该模块的不动，用户删了也尊重（revision 挡重跑）。
-        if (Current.SidebarModulesRevision < 9)
-        {
-            try
-            {
-                var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
-                if (!list.Contains("restart-explorer"))
-                {
-                    var at = list.FindIndex(id => id == "explorer");
-                    if (at < 0) list.Add("restart-explorer");
-                    else list.Insert(at + 1, "restart-explorer");
-                    Current.SidebarModuleIds = list.ToArray();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"补侧边栏重启资源管理器模块失败: {ex.Message}");
-            }
-
-            Current.SidebarModulesRevision = 9;
+            Current.SidebarModulesRevision = step.Revision;
             changed = true;
         }
 
@@ -1197,18 +1043,99 @@ public sealed class SettingsStore
         if (changed) Save();
     }
 
+    /// <summary>rev8 的附加条件：用户确实添加过快捷应用。</summary>
+    private bool HasPinnedApps() => Current.PinnedApps is { Count: > 0 };
+
+    /// <summary>模块的摆放规则。取代原先九段各写一遍的「FindIndex + Insert / Add」四行样板。</summary>
+    private enum Placement
+    {
+        /// <summary>插在最前面（等同原先的 <c>list.Insert(0, id)</c>）。</summary>
+        AtStart,
+
+        /// <summary>追加到末尾（等同原先的 <c>list.Add(id)</c>）。</summary>
+        Append,
+
+        /// <summary>插在第一个「讲台动作类」模块之前；没有动作类就追加。</summary>
+        BeforeFirstAction,
+    }
+
+    /// <summary>
+    /// 按规则把模块 id 插进用户当前的侧边栏清单（幂等：已在清单里就什么都不做）。
+    ///
+    /// <para>
+    /// <paramref name="anchor"/> 非空时优先「插在锚点之后」；锚点在清单里找不到（用户把它删了）
+    /// 就退回 <paramref name="fallback"/>。这个"退回哪"必须由调用方逐条给出 ——
+    /// rev2 与 rev9 的备用落位不同（前者动作类之前、后者末尾），不能共用一个默认值。
+    /// </para>
+    /// </summary>
+    private void InsertModule(string id, string? anchor, Placement fallback)
+    {
+        var list = (Current.SidebarModuleIds ?? Array.Empty<string>()).ToList();
+        if (list.Contains(id)) return;
+
+        // 锚点优先
+        if (anchor is not null)
+        {
+            var at = list.IndexOf(anchor);
+            if (at >= 0)
+            {
+                list.Insert(at + 1, id);
+                Current.SidebarModuleIds = list.ToArray();
+                return;
+            }
+        }
+
+        switch (fallback)
+        {
+            case Placement.AtStart:
+                list.Insert(0, id);
+                break;
+
+            case Placement.Append:
+                list.Add(id);
+                break;
+
+            case Placement.BeforeFirstAction:
+                {
+                    var at = FirstActionIndex(list);
+                    if (at < 0) list.Add(id); else list.Insert(at, id);
+                    break;
+                }
+        }
+
+        Current.SidebarModuleIds = list.ToArray();
+    }
+
+    /// <summary>第一个「讲台动作类」模块在清单里的下标；没有则返回 -1。</summary>
+    private static int FirstActionIndex(List<string> list)
+        => list.FindIndex(id => Data.SidebarModules.Find(id)?.Kind == Data.SidebarModuleKinds.Action);
+
     /// <summary>
     /// 宽容读取：用 FileShare.ReadWrite 打开。
     /// 默认的 File.ReadAllText 只给 FileShare.Read，安全软件正在扫这个文件时会直接抛异常，
     /// 然后就被当成"设置坏了"退回默认值 —— 这个失败太容易发生了。
+    ///
+    /// <para>
+    /// ⛔ 不要再写成 <c>if (!File.Exists(p)) return null;</c> 再 Open 的两步式：
+    ///    那是 TOCTOU —— 文件在这两步之间消失（另一实例 File.Replace、清理工具）时
+    ///    <see cref="FileNotFoundException"/> 会冒到 <see cref="Load"/> 的通用 catch，
+    ///    把 <c>_loadFailed</c> 置真，于是**这一整次运行都不再落盘**，用户改设置毫无反应。
+    ///    这里直接 Open，按异常种类判定「没有这个文件」。
+    /// </para>
     /// </summary>
-    private string? ReadTolerant()
-    {
-        if (!File.Exists(FilePath)) return null;
+    private string? ReadTolerant() => ReadTolerant(FilePath);
 
-        using var fs = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(fs);
-        return reader.ReadToEnd();
+    /// <summary>同 <see cref="ReadTolerant()"/>，但读指定文件（恢复 .bak 时也要走同一条宽容路径）。</summary>
+    private static string? ReadTolerant(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(fs);
+            return reader.ReadToEnd();
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     public void Save()
@@ -1282,17 +1209,30 @@ public sealed class SettingsStore
                     System.Threading.Thread.Sleep(10);
                 }
             }
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, json);
+            // ⚠️ 临时文件名必须**每次唯一**：`_saveGate` 只串行化本进程；便携版/更新器会在
+            //    同一用户下起第二个实例，两个进程共用同一个 `settings.json.tmp` 就会互相截断，
+            //    然后 File.Replace 把半截 JSON 换到正式文件上 —— 用户设置直接清空。
+            //    （同一个坑 Ledger 已经踩过并按 GUID 命名修掉了，这里照同一套做法。）
+            var tmp = FilePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, json);
 
-            if (File.Exists(FilePath))
-            {
-                // File.Replace 是原子的，并且会保留一份 .bak（出问题时可人工找回）
-                File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
+                if (File.Exists(FilePath))
+                {
+                    // File.Replace 是原子的，并且会保留一份 .bak（出问题时可人工找回）
+                    File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
+                }
+                else
+                {
+                    File.Move(tmp, FilePath);
+                }
             }
-            else
+            catch
             {
-                File.Move(tmp, FilePath);
+                // 中途失败要把自己的临时文件收掉，否则每次失败都在数据目录里留一份残渣
+                try { File.Delete(tmp); } catch { }
+                throw;
             }
         }
         catch (Exception ex)
@@ -1367,9 +1307,13 @@ public sealed class SettingsStore
         var backup = FilePath + ".bak";
         try
         {
-            if (!File.Exists(backup)) return false;
+            // ⛔ 必须走 ReadTolerant：.bak 就在 .json 旁边，同样会被安全软件实时扫描占用。
+            //    这里若是 File.ReadAllText（只给 FileShare.Read），恢复会以 IOException 失败，
+            //    然后落回 new AppSettings() —— 用户全部设置静默清零。
+            //    这个失败模式正是 ReadTolerant 存在的理由（见 Load 里的注释），恢复路径不能例外。
+            var json = ReadTolerant(backup);
+            if (json is null) return false;
 
-            var json = File.ReadAllText(backup);
             var restored = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts);
             if (restored is null) return false;
 
@@ -1384,17 +1328,52 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>settings.log 的大小上限（256 KB）。超出就只保留最后一段。</summary>
+    /// <remarks>
+    /// 为什么要设上限：这份日志**不走** <see cref="LogHome"/> 的会话目录与保留策略，
+    /// 而是从安装那天起一直追加。教室机一开一学期，每次迁移 / 每次保存失败都写一行，
+    /// 又没有轮转 —— 属于「没人清、没人看、只涨不跌」的文件。
+    /// 256 KB 足够容纳几千行诊断信息，超出后按「留后一半」截断，不引入额外文件。
+    /// </remarks>
+    private const long LogMaxBytes = 256 * 1024;
+
     private static void Log(string message)
     {
         try
         {
             Directory.CreateDirectory(Dir);
-            File.AppendAllText(Path.Combine(Dir, "settings.log"),
-                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
+            var path = Path.Combine(Dir, "settings.log");
+
+            // 先判大小再追加：小文件只多一次 stat，代价可以忽略
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists && info.Length > LogMaxBytes) TrimLog(path);
+            }
+            catch { /* 量不到大小就照常写，别因为日志把设置流程带崩 */ }
+
+            File.AppendAllText(path, $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
         }
         catch
         {
             // 日志写不进去就算了
         }
+    }
+
+    /// <summary>把超限的 settings.log 截成「后一半」，只留最近的记录。</summary>
+    private static void TrimLog(string path)
+    {
+        try
+        {
+            var all = File.ReadAllLines(path);
+            var keep = all.Length / 2;
+            if (keep <= 0) { File.WriteAllText(path, ""); return; }
+
+            var sb = new StringBuilder();
+            sb.Append("[日志已按大小上限截断，以下为最近记录]\n");
+            for (var i = keep; i < all.Length; i++) sb.Append(all[i]).Append('\n');
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+        }
+        catch { /* 截断失败就让它继续涨，不能因此丢了本次这条记录 */ }
     }
 }

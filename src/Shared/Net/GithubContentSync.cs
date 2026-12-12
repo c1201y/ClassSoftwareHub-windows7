@@ -78,7 +78,11 @@ public static class GithubContentSync
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true })
+        // ⛔ 必须走 HttpTls.Handler：Win7 的 Schannel **默认不协商 TLS 1.2**，
+        //    不带 SslProtocols 的裸 HttpClientHandler 走系统默认协议，
+        //    在没打补丁的教室机上直接握手失败 —— 表现为"内容同步永远失败"，
+        //    而程序其余部分（用了 HttpTls 的那些）却是好的，最难查。
+        var client = new HttpClient(HttpTls.Handler(allowRedirect: true))
         {
             Timeout = TimeSpan.FromSeconds(30),
         };

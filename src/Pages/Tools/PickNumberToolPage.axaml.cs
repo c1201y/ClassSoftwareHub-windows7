@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -904,10 +905,18 @@ public sealed partial class PickNumberToolPage : PageBase
         for (var i = 0; i < groupCount; i++) groups.Add(new List<string>());
         for (var i = 0; i < nums.Count; i++) groups[i % groupCount].Add(nums[i].ToString());
         // 号是整数，得按数值排（直接按字符串排会把 "10" 排到 "9" 前面）
-        foreach (var g in groups) g.Sort((a, b) => int.Parse(a).CompareTo(int.Parse(b)));
+        // ⚠️ 用 TryParse 而不是 Parse：这些字符串刚刚由 nums[i].ToString() 生成，正常情况下
+        //    一定可解析；但分组是用户直接点的按钮，宁可让个别解析不了的元素退化成 0
+        //    也不要让一次按键变成未捕获异常。
+        foreach (var g in groups)
+            g.Sort((a, b) => Num(a).CompareTo(Num(b)));
 
         RenderGroups(groups, "个号");
     }
+
+    /// <summary>按数值解析一个号码串；解析不了返回 0（排序用，不为一个坏值打断整次分组）。</summary>
+    private static int Num(string text)
+        => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
     /// <summary>名单分组：把导入的名字随机分成 N 组（或每组 N 人）。组内按姓名排序，看起来才整齐。</summary>
     private void GroupRoster()

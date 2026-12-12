@@ -442,7 +442,10 @@ public static class DotNetEnvironment
 
     private static HttpClient CreateHttp()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        // ⛔ 必须走 Core.HttpTls.Handler：这里拉的是 builds.dotnet.microsoft.com /
+        //    dotnetcli.blob.core.windows.net 的 **https** 清单，Win7 的 Schannel 默认不协商
+        //    TLS 1.2，裸 HttpClient 在没打补丁的教室机上握手必失败（表现为"运行时列表永远拉不到"）。
+        var client = new HttpClient(Core.HttpTls.Handler()) { Timeout = TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ClassSoftwareHub/1.2");
         return client;

@@ -506,6 +506,19 @@ public sealed class UpdateService
         if (string.IsNullOrWhiteSpace(installerPath))
             throw new ArgumentException("安装包路径为空。", nameof(installerPath));
 
+        // ⛔⛔ 这里是**把路径拼进 cmd 命令行**的唯一出口，而调用方不止「刚下载完」一条：
+        //      InstallLocalAsync / InstallPendingFromTaskPageAsync 会把 UpdatePendingPath、
+        //      task.Path 直接送进来，这两个值来自设置存档与任务对象 —— 也就是说
+        //      **updates\ 目录里被人放一个名字带 % 或 ! 的文件**就能改写命令行。
+        //      下载路径那边有 IsSafeAssetName + EnsureInsideUpdatesDir 双闸，安装路径这边却一道都没有；
+        //      换条入口就绕过了。所以校验必须放在这里（出口），而不是只放在下载处。
+        EnsureInsideUpdatesDir(installerPath);
+
+        var fileName = Path.GetFileName(installerPath);
+        if (!global::ClassSoftwareHub.Shared.Updating.ReleaseTagRules.IsSafeAssetName(fileName))
+            throw new InvalidOperationException(
+                $"安装包文件名含不安全字符，已拒绝执行：{fileName}");
+
         var ext = Path.GetExtension(installerPath).ToLowerInvariant();
 
         // 记下"要装哪个包、包在不在" —— 应用**紧接着就会退出**，日志到此为止，

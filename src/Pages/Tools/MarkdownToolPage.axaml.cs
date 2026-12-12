@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -568,8 +569,16 @@ public sealed partial class MarkdownToolPage : PageBase
         else if (ordered.Success)
         {
             if (ordered.Groups[4].Value.Trim().Length == 0) return false;
-            var next = int.Parse(ordered.Groups[2].Value) + 1;
-            prefix = "\n" + ordered.Groups[1].Value + next + ordered.Groups[3].Value + " ";
+
+            // ⛔ 不能 int.Parse：这条路径挂在每一次回车键上。`\d{1,3}` 允许 "999"，
+            //    +1 后没问题；但输入法全角数字 / 被 IME 改写过的内容仍可能让 Parse 抛
+            //    异常，而调用方是按键处理器 —— 抛出去就是一次未捕获的 UI 线程异常。
+            //    解析不了就不接力，把这一行当普通文本处理。
+            if (!int.TryParse(ordered.Groups[2].Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var ordinal))
+                return false;
+
+            prefix = "\n" + ordered.Groups[1].Value + (ordinal + 1) + ordered.Groups[3].Value + " ";
         }
         else
         {

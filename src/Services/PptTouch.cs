@@ -380,6 +380,24 @@ public static class PptTouch
         _thread = null;
         _threadId = 0;
         _tracking = false;
+
+        // ⛔ 快照定时器必须一起停掉并释放。
+        //    原来只停线程、不动 _snapTimer：用户在设置里关掉 PPT 触控后，
+        //    这个 250 ms 定时器还在永远地跑，每拍都要 GetForegroundWindow +
+        //    GetClassNameW + GetDpiForWindow 三个 Win32 调用。教室机一开一整天，
+        //    关掉的功能不该继续吃 CPU。
+        if (_snapTimer is { } timer)
+        {
+            _snapTimer = null;
+            try
+            {
+                // Dispose(WaitHandle) 会等正在执行的回调结束，避免回调跑在已释放的对象上。
+                // ⚠️ 不能在回调线程里调它自己（会死锁），所以这里只是停定时器本身，
+                //    回调里已经用 try/catch 兜住，不依赖这个等待。
+                timer.Dispose();
+            }
+            catch { /* 释放失败不影响卸载钩子 */ }
+        }
     }
 
     /// <summary>
@@ -1049,7 +1067,12 @@ public static class PptTouch
         //    ⚠️ 只缓存「这个系统有没有这个导出」，**不缓存缩放值** —— 放映窗口换到另一块
         //       DPI 不同的显示器时，阈值仍要按那一块屏算（不缓存的话 Win7 上每次触摸抛一次异常，
         //       钩子线程的开销会拖慢整机输入）。
-        if (_dpiProbe < 0)
+        //
+        // ⛔ 这里先做**版本预判**，与 Platform/NativeMethodsUtil.GetScaleForHitTest 同一套写法：
+        //    只看 try/catch 的话，Win7 上第一次调用必然抛一次异常才把 _dpiProbe 置 -1；
+        //    而这条路径挂在低级鼠标钩子上 —— 钩子回调里抛异常会让系统丢掉这次输入，
+        //    代价远大于一次版本判断。先判版本，Win7/8 一次异常都不抛。
+        if (_dpiProbe < 0 || !Platform.OsInfo.IsWindows10OrLater)
         {
             scale = 1.0;
         }
@@ -1061,11 +1084,9 @@ public static class PptTouch
                 _dpiProbe = 1;
                 if (dpi > 0) scale = dpi / 96.0;
             }
-            catch
-            {
-                _dpiProbe = -1;   // Win7 / 更早的系统：以后不再问
-                scale = 1.0;
-            }
+            catch (DllNotFoundException) { _dpiProbe = -1; scale = 1.0; }
+            catch (EntryPointNotFoundException) { _dpiProbe = -1; scale = 1.0; }
+            catch { _dpiProbe = -1; scale = 1.0; }
         }
 
         return true;

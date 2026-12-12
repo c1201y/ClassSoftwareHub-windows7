@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ClassSoftwareHub.Desktop.Core;
 using ClassSoftwareHub.Desktop.Platform;
 using ClassSoftwareHub.Desktop.Services;
 
@@ -356,11 +357,23 @@ public sealed partial class QrCodeToolPage : PageBase
     {
         if (_payload.Length == 0) return;
 
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null) return;
+        // ⛔ 剪贴板在 Win7 上是**会抛**的：OpenClipboard 被别的程序占着就失败
+        //    （教室机上输入法、投屏软件、Office 剪贴板管理器都很常见）。
+        //    async void 里漏出去没人接，Release 下表现为"点了复制没反应"，
+        //    DEBUG 下直接带走进程。兜住并给出提示。
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return;
 
-        await clipboard.SetTextAsync(_payload);
-        StatusText.Text = "内容已复制到剪贴板。";
+            await clipboard.SetTextAsync(_payload);
+            StatusText.Text = "内容已复制到剪贴板。";
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("qrcode", "复制到剪贴板", ex, LogLevel.Warning);
+            StatusText.Text = "复制失败（剪贴板被其它程序占用），请稍后重试。";
+        }
     }
 
     private static string FriendlyError(Exception ex)

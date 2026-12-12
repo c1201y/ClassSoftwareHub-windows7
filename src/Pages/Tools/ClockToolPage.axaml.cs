@@ -211,24 +211,40 @@ public sealed partial class ClockToolPage : PageBase
         }
         catch { /* 取不到元信息就只按路径缓存 */ }
 
-        if (PhotoCache.TryGetValue(key, out var hit)) return hit;
+        // ⚠️ 三张表必须一起锁：这是 static 状态，而 DecodePhoto 会被
+        //    Apply / 预设卡 / 后台预热等多条路径调到。不锁的话字典会在遍历中被改，
+        //    抛 InvalidOperationException —— 时钟工具是投影时的常用件，不值得为这个崩。
+        lock (PhotoCache)
+        {
+            if (PhotoCache.TryGetValue(key, out var hit)) return hit;
 
-        try
-        {
-            var bmp = new Bitmap(path);
-            while (PhotoCache.Count >= PhotoCacheCapacity && PhotoCacheOrder.Count > 0)
+            try
             {
-                // 位图可能仍被现役 ImageBrush 引用，不主动 Dispose，交给终结器回收。
-                var stale = PhotoCacheOrder.Dequeue();
-                PhotoCache.Remove(stale);
+                var bmp = new Bitmap(path);
+                while (PhotoCache.Count >= PhotoCacheCapacity && PhotoCacheOrder.Count > 0)
+                {
+                    var stale = PhotoCacheOrder.Dequeue();
+                    if (PhotoCache.Remove(stale, out var old))
+                    {
+                        // ⛔ 必须 Dispose。Bitmap 攥着**非托管像素内存**，不 Dispose 只是
+                        //    让托管壳等终结器，像素内存要等到终结器真跑起来才释放 ——
+                        //    而终结器在内存压力不大时可能很久都不跑。
+                        //    PhotoCacheCapacity 张原图（用户会在预设卡里来回换壁纸）叠加起来
+                        //    在 8 GB 教室机上就是实打实的一两百 MB。
+                        //    这里淘汰的这张已经不在字典里了，后续取用会重新解码得到**新对象**，
+                        //    不会出现"刷子还引用着被释放的位图"。万一仍有引用，Avalonia 的
+                        //    Bitmap 在 Dispose 后再被绘制会抛 —— 但那属于本该重新解码的场景。
+                        try { old.Dispose(); } catch { /* 还在被绘制就交给终结器 */ }
+                    }
+                }
+                PhotoCache[key] = bmp;
+                PhotoCacheOrder.Enqueue(key);
+                return bmp;
             }
-            PhotoCache[key] = bmp;
-            PhotoCacheOrder.Enqueue(key);
-            return bmp;
-        }
-        catch
-        {
-            return null;
+            catch
+            {
+                return null;
+            }
         }
     }
 

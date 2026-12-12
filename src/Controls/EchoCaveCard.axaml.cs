@@ -68,6 +68,27 @@ public sealed partial class EchoCaveCard : UserControl
     private bool _loaded;
     private CancellationTokenSource? _cts;
 
+    /// <summary>
+    /// 取消并释放当前这轮的取消令牌源。**每次替换 <see cref="_cts"/> 之前都必须先走这里。**
+    ///
+    /// <para>
+    /// 为什么不能只 <c>Cancel()</c> 了事：<see cref="CancellationTokenSource"/> 持有
+    /// <c>ManualResetEvent</c> 之类的一次性资源，只有 <c>Dispose</c> 才还回去。
+    /// 这个控件每点一次「刷新」就 new 一个，不释放的话每次重载漏一份 —— 而回音墙是会
+    /// 被反复刷的。仓库里 DiskMapPage / DocArticlePage / DotNetPage 都是 Cancel+Dispose 成对写的，
+    /// 这里补齐，保持一致。
+    /// </para>
+    /// </summary>
+    private void DisposeCts()
+    {
+        var cts = _cts;
+        _cts = null;
+        if (cts is null) return;
+
+        try { cts.Cancel(); } catch { /* 已经结束 */ }
+        try { cts.Dispose(); } catch { /* 已经释放 */ }
+    }
+
     public EchoCaveCard()
     {
         InitializeComponent();
@@ -105,8 +126,7 @@ public sealed partial class EchoCaveCard : UserControl
         _isTyping = false;
 
         SetLoading(false);                 // 离屏时停止转圈（占着合成线程）
-        try { _cts?.Cancel(); } catch { /* 已经结束 */ }
-        _cts = null;
+        DisposeCts();
     }
 
     // ══════════ 取数 ══════════
@@ -119,7 +139,9 @@ public sealed partial class EchoCaveCard : UserControl
 
         try
         {
-            try { _cts?.Cancel(); } catch { /* 上一轮已经结束 */ }
+            // 先取消并**释放**上一轮：CancellationTokenSource 是一次性对象，
+            // 每次重载都 new 一个却不 Dispose，注册表与等待句柄会一路堆着（每点一次刷新漏一份）。
+            DisposeCts();
             _cts = new CancellationTokenSource();
             var result = await EchoCaveService.LoadAsync(force, _cts.Token);
             if (!_loaded) return;

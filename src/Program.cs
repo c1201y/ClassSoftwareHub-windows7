@@ -326,7 +326,12 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
+            // ⛔ 2026-12-09（启动性能）：这里原来还有 `.WithInterFont()`，**已删除**。
+            //    Inter 是 Avalonia 模板的默认字体，但全仓库**没有一处**引用它 ——
+            //    而紧接着的 FontManagerOptions 就把默认族名换成了 HarmonyOS Sans SC。
+            //    留着它的唯一效果是：多加载一个程序集 + 多索引一份内嵌字体，
+            //    每次启动都白付这份开销（20~60ms + 约 0.5MB 常驻）。
+            //    ⛔ 不要再加回来：加字体请走下面的 FontFallbacks，那是真正生效的地方。
             // ⛔ Win7 关键：**全站默认字体** —— 内嵌 HarmonyOS Sans SC。
             //
             //    Windows 7 的中文默认字体是宋体（SimSun），14px 以下带点阵内嵌位图，

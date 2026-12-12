@@ -211,6 +211,7 @@ public partial class App : Application
             if (Services.AppLinks.ExtractFromCommandLine() is { Length: > 0 } incoming)
             {
                 Services.AppLinks.Queue(incoming);
+                _startupLinkHandedOff = true;   // 已交给对方，本进程不再处理这条链接
                 Core.AppLog.Info("links", "链接转交｜目标=运行中实例｜链接=" + incoming);
             }
         }
@@ -235,7 +236,9 @@ public partial class App : Application
             Core.AppLog.Catch("shell", "转交右键目标｜目标=运行中实例", ex);
         }
 
-        if (ResolveSingleInstanceConflict())
+        var shouldExit = ResolveSingleInstanceConflict();
+        Core.AppLog.Debug("links", $"单实例判定完成｜shouldExit={shouldExit}｜exitReason={_exitReason}");
+        if (shouldExit)
         {
 #if CSH_CONSOLE
             // Environment.Exit 不执行 finally，收尾代码会被整个跳过 ——
@@ -294,6 +297,20 @@ public partial class App : Application
     /// </para>
     /// </summary>
     private static string? _startupLink;
+
+    /// <summary>
+    /// 本次启动的链接已经**转交给运行中实例**。
+    ///
+    /// <para>
+    /// ⚠️ 2026-12-11（实测 bug）：单实例冲突时，本进程先把链接写进队列转交，
+    /// 但随后 <c>ResolveSingleInstanceConflict()</c> 可能判定"对方是僵尸、本进程接管"，
+    /// 于是不退出、继续启动流程，并且再次调用 <c>ExtractFromCommandLine()</c> 把**同一个链接**
+    /// 填进 <see cref="_startupLink"/> —— 结果本进程自己也处理了一遍链接，
+    /// 而队列文件留在原地直到 30 秒后过期。用户看到的是"点链接后界面没跳/跳错"。
+    /// 这个标记让"已转交"的链接即便本进程接管也不会再被处理一次。
+    /// </para>
+    /// </summary>
+    private static bool _startupLinkHandedOff;
 
     /// <summary>取走本次启动带的链接（取一次即清空，免得重启窗口时重复跳转）。</summary>
     public static string? TakeStartupLink()
@@ -737,11 +754,16 @@ public partial class App : Application
         // 设置里选了「下次启动时安装」：在创建任何界面之前把待装包装掉（自上游 1.2.4 移植）。
         // 返回 true = 已安排安装并结束进程，后面不用再建窗口。
         // ⛔ 首次运行的引导流程里不做 —— 那会儿还没有"下次启动"这回事。
-        // ⚠️ 上游该方法本身在 async 上下文里；本方法签名是 void（框架生命周期回调），
-        //    这里同步等待：启动早期没有未保存状态，MD5 复核只在「真有待装包」时才碰磁盘，
-        //    普通启动多花的只是一次设置字段读取。
+        //
+        // ⛔⛔ 必须包一层 Task.Run，与上面 LeftoverDoctor 那条同一个理由（见 143-145 行）：
+        //    这里是框架生命周期回调，跑在**还没有消息泵的启动线程**上；直接同步等一个内部
+        //    有 await 的方法，续体会被排回没人泵的队列 ⇒ 当场死锁（表现为黑窗口、日志停在
+        //    "构造函数"之后再无下文）。而且下面 VerifyPendingPackageAsync 要给 100 MB+ 的
+        //    安装包算 MD5/SHA256，在机械盘教室机上光这一步就够卡住启动好几秒。
+        //    丢进线程池跑，等待期间 UI 线程是空闲的，不会自锁。
         if (!_oobePending
-            && Services.Updating.UpdateFlow.TryInstallOnNextLaunchAsync().GetAwaiter().GetResult())
+            && Task.Run(() => Services.Updating.UpdateFlow.TryInstallOnNextLaunchAsync())
+                   .GetAwaiter().GetResult())
         {
             return;
         }
@@ -983,7 +1005,8 @@ public partial class App : Application
         try
         {
             Services.AppLinks.RegisterProtocol();
-            _startupLink = Services.AppLinks.ExtractFromCommandLine();
+            // ⚠️ 已在单实例冲突时转交给运行中实例的链接，本进程不再处理（见 _startupLinkHandedOff）。
+            _startupLink = _startupLinkHandedOff ? null : Services.AppLinks.ExtractFromCommandLine();
             if (_startupLink is { Length: > 0 }) Core.AppLog.Info("links", "启动参数含链接｜链接=" + _startupLink);
         }
         catch (Exception ex)

@@ -27,6 +27,14 @@ public static class MarkdownPreview
 
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UseAdvancedExtensions()
+        // ⛔⛔ 必须关掉内联 HTML 透传。预览是塞进 WebView2 的 innerHTML 里执行的，
+        //     而 Markdig 默认**原样保留** HTML 片段。教师在教室里打开的是下载来的课件/
+        //     笔记 .md（不是自己写的东西），里面一句
+        //       <img src=x onerror="fetch('https://csh.markdown/...')">
+        //     就能在预览里跑 JS；配合下面把文档目录映射成可读虚拟主机，
+        //     页面能把整个「文档」目录读走。innerHTML 挡得住 <script>，但挡不住 onerror
+        //     这类事件属性，所以源头必须禁掉 HTML，不能靠下游过滤。
+        .DisableHtml()
         .Build();
 
     /// <summary>正文 → HTML 片段。相对 src/href 改写成虚拟主机地址，否则网页侧取不到本地图。</summary>
