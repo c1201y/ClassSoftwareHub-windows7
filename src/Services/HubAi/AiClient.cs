@@ -73,6 +73,12 @@ public static class AiClient
     {
         if (!cfg.IsUsable) return AiTestResult.Fail("请先填写服务地址和模型名。");
 
+        // 公网明文 http 会带着密钥裸奔（2026-12-19 对齐上游 main；本地模型走回环 http 是正常用法）：
+        // 非回环的 http 一律拒。⛔ 不要拿 WebTools 的 DNS 守卫替换这里 —— 那边管的是网页抓取，不归本文件。
+        if (!UrlGuard.IsLoopbackHttp(cfg.BaseUrl)
+            && cfg.BaseUrl.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return AiTestResult.Fail("服务地址是公网 http，密钥会明文传输；请改用 https，或使用本机模型。");
+
         var watch = Stopwatch.StartNew();
 
         try
@@ -144,6 +150,12 @@ public static class AiClient
         CancellationToken ct = default)
     {
         if (!cfg.IsUsable) throw new InvalidOperationException("尚未配置模型服务。");
+
+        // 与 TestAsync 同一个闸（2026-12-19 对齐上游 main）：流式请求前也拦一次，
+        // 不能只靠界面里的测试按钮 —— 配置存档里可能存着旧的 http 地址。
+        if (!UrlGuard.IsLoopbackHttp(cfg.BaseUrl)
+            && cfg.BaseUrl.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("服务地址是公网 http，密钥会明文传输；请改用 https，或使用本机模型。");
 
         using var request = BuildRequest(EndpointOf(cfg.BaseUrl), cfg, BuildBody(cfg, messages, tools, stream: true));
 

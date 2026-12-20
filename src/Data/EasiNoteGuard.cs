@@ -183,6 +183,7 @@ public static class EasiNoteGuard
     //    Avalonia.Threading.DispatcherTimer —— IsEnabled 期间按 Interval 反复触发，
     //    等价于原版的 IsRepeating = true（没有单独的 IsRepeating 属性）。
     private static DispatcherTimer? _timer;
+    private static int _ticking;
 
     /// <summary>「日期 + 时刻」记账，同一次只跑一遍（20 秒一发，同一分钟会 tick 好几次）。</summary>
     private static string _lastFiredKey = "";
@@ -198,7 +199,17 @@ public static class EasiNoteGuard
             if (!Dispatcher.UIThread.CheckAccess()) { Core.AppLog.Warn("easiguard", "定时查杀｜结果=未启用｜原因=当前不在 UI 线程"); return; }
 
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(TickSeconds) };
-            _timer.Tick += (_, _) => Tick();
+            // 防重入 + 把检查移出 UI 线程（自上游 dv1.2.5 对齐，T34）：
+            // 进程枚举 + 结束进程可能卡住，上一轮没跑完时下一次 Tick 直接跳过。
+            _timer.Tick += (_, _) =>
+            {
+                if (System.Threading.Interlocked.Exchange(ref _ticking, 1) != 0) return;
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { Tick(); }
+                    finally { System.Threading.Interlocked.Exchange(ref _ticking, 0); }
+                });
+            };
             _timer.Start();
             Log($"定时巡检已启动（每 {TickSeconds} 秒看一次表）");
         }

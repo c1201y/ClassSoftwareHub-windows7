@@ -235,7 +235,8 @@ public static class DownloadService
         string? directory = null,
         IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default,
-        DownloadRoute route = DownloadRoute.Setting)
+        DownloadRoute route = DownloadRoute.Setting,
+        string? expectedHash = null)
     {
         if (string.IsNullOrWhiteSpace(url))
             throw new ArgumentException("下载地址为空。", nameof(url));
@@ -301,6 +302,18 @@ public static class DownloadService
                 part = target + ".part";
 
                 var received = await FetchAsync(candidate, part, probe, progress, ct).ConfigureAwait(false);
+
+                // 清单哈希校验（2026-12-19 对齐上游 DownloadService.cs:238,305-309 / V26）：
+                // 下完先算哈希，和清单里的 expectedHash 不符就抛错 —— 落到 catch 里删 .part、
+                // 丢弃这一条线路，换下一条候选。⛔ 必须在 File.Move 之前：不能把校验不过的包落到目标名。
+                // 复用 Core.FileHash（MD5/SHA-1/SHA-256/SHA-512 按长度匹配，大小写不敏感）。
+                if (!string.IsNullOrWhiteSpace(expectedHash))
+                {
+                    var hashes = await Task.Run(() => Core.FileHash.Compute(part, ct), ct).ConfigureAwait(false);
+                    if (Core.FileHash.Match(expectedHash, hashes) is null)
+                        throw new IOException(
+                            $"校验值不符：清单给的 {expectedHash} 与下到的文件不一致，丢弃这一条线路。");
+                }
 
                 File.Move(part, target, overwrite: true);
                 progress?.Report(new DownloadProgress(received, received, 0));

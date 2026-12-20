@@ -695,6 +695,10 @@ public static class LeftoverCleaner
             }
             File.Move(tmp, manifest, overwrite: true);
 
+            // 签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）。必须放在原子替换**之后**：
+            // 签名算的是最终文件的字节 + 绝对路径，先签再 Move 会对不上。
+            ElevationGuard.Sign(manifest);
+
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe))
             {
@@ -783,6 +787,14 @@ public static class LeftoverCleaner
                               StringComparison.OrdinalIgnoreCase))
         {
             AppLog.Warning("cleanup", $"提权清单被拒绝｜原因=清单不在隔离区目录内｜清单={manifestPath}");
+            return;
+        }
+
+        // 第二道闸：签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）。
+        // ⚠️ App.axaml.cs 的提权入口也各有一条同样的 Verify（由 lead 接线）；这里再验一次是纵深防御。
+        if (!ElevationGuard.Verify(manifestPath, out var sigReason))
+        {
+            AppLog.Warning("cleanup", $"提权清单被拒绝｜原因={sigReason}｜清单={manifestPath}");
             return;
         }
 

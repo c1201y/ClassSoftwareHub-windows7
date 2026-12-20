@@ -427,9 +427,19 @@ public sealed partial class MainWindow : Window
             var installOutcome = Services.Updating.UpdateService.ConsumeInstallOutcome();
             if (installOutcome.HasValue && installOutcome.Value != 0)
             {
+                // 自上游 main（2026-12-15）移植：失败版本已由 ConsumeInstallOutcome 记进回滚标记
+                // （更新检查会跳过它）；残留的待装包路径也一并清掉，别再拿同一个包装第二次。
+                if (!string.IsNullOrEmpty(_settings.Current.UpdatePendingPath)
+                    || !string.IsNullOrEmpty(_settings.Current.UpdatePendingTag))
+                {
+                    _settings.Current.UpdatePendingPath = "";
+                    _settings.Current.UpdatePendingTag = "";
+                    _settings.Save();
+                }
+
                 ShowBalloon("上次更新可能没有成功",
                     $"安装程序返回了退出码 {installOutcome.Value}，本机仍是 dv{ShellConfig.ShellVersion}。\n" +
-                    "可到「设置 → 检查更新」再试一次。", null);
+                    "该版本已自动跳过，后续版本仍会正常提示。", null);
             }
 
             if (!_settings.Current.AutoCheckUpdate) return;
@@ -744,6 +754,17 @@ public sealed partial class MainWindow : Window
         catch { }
 
         Opened += (_, _) => EnsureStartMaximized();
+
+        // 更新日志（自上游 dv1.2.5-insider1.1 移植，2026-12-19）：升级后首次真正打开界面时自动弹。
+        // App 启动时置位 PendingChangelog；这里在第一次显示后补弹一次（托盘唤回用 ShowFromTray）。
+        // 静默 / 自动更新的托盘启动（--minimized / --palette / RelaunchToTray）先不弹，
+        // 等用户从托盘唤回主界面时由 ShowFromTray 里的 FlushPendingChangelogNow 补弹。
+        Opened += (_, _) =>
+        {
+            if (_startMinimized || _startPalette || App.RelaunchToTray) return;
+            try { FlushPendingChangelogNow(); }
+            catch (Exception ex) { Core.AppLog.Catch("changelog", "弹出更新日志", ex, Core.LogLevel.Debug); }
+        };
 
         Closing += (_, _) =>
         {
@@ -2022,7 +2043,7 @@ public sealed partial class MainWindow : Window
 
             // 自上游 dv1.2.3-insider1.3 移植：讲台上最常用的几件直接放托盘，不必先开主界面
             case "tool-markdown":
-                Views.MarkdownWindow.Show();
+                Views.MarkdownStudioWindow.Show();
                 break;
             case "tool-qrcode":
                 Views.QrShareWindow.Show();
@@ -2173,10 +2194,43 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>从托盘把主窗口叫回来。</summary>
+    /// <summary>
+    /// 本次启动是不是升级后首次打开界面，且还没弹过更新日志（自上游 dv1.2.5-insider1.1 移植）。
+    /// 由 App 启动时置位；弹出后记下 LastChangelogVersion，避免下次重复弹。
+    /// </summary>
+    public bool PendingChangelog { get; set; }
+
+    /// <summary>
+    /// 真正把主界面显示给用户时调一次：升级后首次打开界面就弹更新日志窗，并记下「已看到该版本」。
+    /// 普通启动在 Opened 事件里调；静默 / 自动更新后的托盘启动，等用户从托盘唤回时（ShowFromTray）再调。
+    /// </summary>
+    public void FlushPendingChangelogNow()
+    {
+        if (!PendingChangelog) return;
+        PendingChangelog = false;
+
+        try
+        {
+            _settings.Current.LastChangelogVersion = ShellConfig.ShellVersion;
+            _settings.Save();
+        }
+        catch { /* 记不下就下次再弹，不影响本次 */ }
+
+        // 让主界面先把首帧画出来，再把更新日志窗叠上去（否则两个窗口同时抢前台）。
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { Views.ChangelogWindow.Show(); }
+            catch (Exception ex) { Core.AppLog.Catch("changelog", "弹出更新日志", ex); }
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
     public void ShowFromTray()
     {
         try
         {
+            // 静默 / 自动更新后的托盘启动：用户第一次把主界面唤出来时，再补弹更新日志
+            // （自上游 dv1.2.5-insider1.1 移植，2026-12-19）。
+            FlushPendingChangelogNow();
             _hiddenToTray = false;
 
             // 2026-11-28（用户：从侧栏「打开应用」叫主窗口会先抖一下）：
@@ -2648,7 +2702,8 @@ public sealed partial class MainWindow : Window
     /// 不给就按用户设的默认下载文件夹走（见 <see cref="DownloadService.SaveDir"/>）。
     /// </summary>
     public async void DownloadFile(string? url, string? suggestedName = null,
-        DownloadRoute route = DownloadRoute.Setting, string? directory = null)
+        DownloadRoute route = DownloadRoute.Setting, string? directory = null,
+        string? expectedHash = null)
     {
         // ⛔ async void 里逃逸的异常**不会被调用方接住**：Release 下被全局兜底吞掉并把界面
         //    永久卡住（进度卡片停在 100%、按钮禁用、也不弹完成框），DEBUG 下直接带走进程。
@@ -2657,7 +2712,7 @@ public sealed partial class MainWindow : Window
         //    所以整段包一层，一次兜到底。
         try
         {
-            await DownloadFileCoreAsync(url, suggestedName, route, directory);
+            await DownloadFileCoreAsync(url, suggestedName, route, directory, expectedHash);
         }
         catch (Exception ex)
         {
@@ -2666,11 +2721,11 @@ public sealed partial class MainWindow : Window
     }
 
     private async Task DownloadFileCoreAsync(string? url, string? suggestedName,
-        DownloadRoute route, string? directory)
+        DownloadRoute route, string? directory, string? expectedHash = null)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
 
-        var task = DownloadManager.Current.Start(url, suggestedName, suggestedName, route, directory);
+        var task = DownloadManager.Current.Start(url, suggestedName, suggestedName, route, directory, expectedHash);
         _dialogDownloadTaskIds[task.Id] = 0;   // 这条由本方法负责收尾，别让系统通知重复报一次
 
         // 同一时刻只允许一个 ContentDialog：上一条下载的弹窗先收掉（它自己的下载转后台继续）
@@ -2793,15 +2848,37 @@ public sealed partial class MainWindow : Window
     {
         var target = string.IsNullOrWhiteSpace(fallbackUrl) ? ShellConfig.SiteUrl : fallbackUrl!;
 
+        // 自上游 dv1.2.5-insider1.1 移植：记住用户的「不再提示」选择。
+        var choice = _settings.Current.WebView2MissingChoice;
+        if (choice == "browser")
+        {
+            OpenExternal(target);
+            return;
+        }
+        if (choice == "install")
+        {
+            OpenExternal(ShellConfig.WebView2DownloadUrl);
+        }
+
+        var noPrompt = new CheckBox
+        {
+            Content = "不再提示（以后直接按本次的选择处理）",
+            IsChecked = choice.Length > 0,
+            Margin = new Thickness(0, 10, 0, 0),
+        };
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock
+        {
+            Text = "本页面需要系统安装 WebView2 运行时（Microsoft Edge 内核组件，免费）。\n\n" +
+                   "可立即安装，也可使用浏览器打开，内容一致。",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(noPrompt);
+
         var dialog = new AvaloniaDialog
         {
             Title = "缺少 WebView2 运行时",
-            Content = new TextBlock
-            {
-                Text = "本页面需要系统安装 WebView2 运行时（Microsoft Edge 内核组件，免费）。\n\n" +
-                       "可立即安装，也可使用浏览器打开，内容一致。",
-                TextWrapping = TextWrapping.Wrap,
-            },
+            Content = panel,
             PrimaryButtonText = "安装 WebView2",
             SecondaryButtonText = "浏览器打开",
             CloseButtonText = "取消",
@@ -2811,9 +2888,19 @@ public sealed partial class MainWindow : Window
         switch (await dialog.ShowAsync(this))
         {
             case ContentDialogResult.Primary:
+                if (noPrompt.IsChecked == true)
+                {
+                    _settings.Current.WebView2MissingChoice = "install";
+                    _settings.Save();
+                }
                 OpenExternal(ShellConfig.WebView2DownloadUrl);
                 break;
             case ContentDialogResult.Secondary:
+                if (noPrompt.IsChecked == true)
+                {
+                    _settings.Current.WebView2MissingChoice = "browser";
+                    _settings.Save();
+                }
                 OpenExternal(target);
                 break;
         }
@@ -3022,6 +3109,8 @@ public sealed partial class MainWindow : Window
         try { Views.PptMenuWindow.CloseForExit(); } catch { }        // PPT 触控长按菜单（1.10）
         try { Views.TypedownWindow.CloseForExit(); } catch { }       // Typedown 网页编辑器（自上游 insider1.4 移植）
         try { Views.MarkdownStudioWindow.CloseForExit(); } catch { } // Markdown 工作台（自上游 insider1.4 移植）
+    try { Views.ChangelogWindow.CloseForExit(); } catch { }     // 更新日志窗口（自上游 dv1.2.5-insider1.1 移植）
+    try { Views.AnnounceStickyWindow.CloseForExit(); } catch { } // 喊话桌面便签（自上游 dv1.2.5-insider1.1 移植）
 
         // 兜底扫一遍：其它自建窗口（贴纸 / 音量 / 截图 / 虚拟键盘…）一并收掉，
         // 谁家窗口忘了自己关，这里统一兜住。App.IsExiting 已经置位，拦关闭的窗口会放行。

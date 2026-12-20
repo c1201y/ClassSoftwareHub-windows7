@@ -67,16 +67,32 @@ public sealed partial class AnnounceWindow : Window
     /// <summary>FitText 算出的正文实际高度（打字机据此预留位置，避免逐字时行数跳动）。</summary>
     private double _fittedHeight;
 
-    /// <summary>唯一入口：弹一条喊话；已经开着就就地换内容、倒计时重走。</summary>
-    public static void Show(AnnounceMessage msg, bool quiet, bool speak)
+    /// <summary>当前这条喊话的原文，供「固定到桌面」转交便签窗（对齐上游 dv1.2.5-insider1.1）。</summary>
+    private AnnounceMessage? _msg;
+
+    /// <summary>
+    /// 唯一入口：弹一条喊话；已经开着就就地换内容、倒计时重走（保留 Win7 版行为）。
+    /// </summary>
+    /// <param name="record">
+    /// 是否记入「喊话记录」。本机预览（<see cref="Preview"/>）要传 <c>false</c>，
+    /// 否则演示几次就把老师的真实喊话挤下去了。
+    /// ⛔ 记录点放在这里而不是 <c>AnnounceService.DispatchMessage</c>：
+    /// 本机预览不经过服务端，放在展示入口才能统一判定。
+    /// </param>
+    /// <param name="channel">来源通道（服务器 / 局域网），只写入喊话记录，不显示在全屏窗上。</param>
+    public static void Show(AnnounceMessage msg, bool quiet, bool speak, bool record = true, string channel = "")
     {
         try
         {
             if (_current is not null)
             {
-                _current.Replace(msg);
+                // 再次到达：就地 Replace 换内容（本地 D 项行为，优于上游只 Activate）。
+                // 这条消息确实展示了才记入喊话记录（正走出场动画时 Replace 不生效，不记）。
+                if (_current.Replace(msg) && record) AppendHistory(msg, channel);
                 return;
             }
+
+            if (record) AppendHistory(msg, channel);
 
             var window = new AnnounceWindow(msg, quiet, speak);
             _current = window;
@@ -91,6 +107,13 @@ public sealed partial class AnnounceWindow : Window
         }
     }
 
+    /// <summary>记一条喊话记录；记录失败不影响喊话本身（对齐上游 try/catch 口径）。</summary>
+    private static void AppendHistory(AnnounceMessage msg, string channel)
+    {
+        try { AnnounceHistory.Append(msg, channel); }
+        catch (Exception ex) { AppLog.Catch("announce", "写入喊话记录", ex, LogLevel.Debug); }
+    }
+
     /// <summary>
     /// 本机预览：不走服务端，直接弹示例。与 <see cref="Show"/> 的区别是先关掉正在显示的，
     /// 这样能连续切换示例（正常来消息时只会就地换内容）。
@@ -99,13 +122,14 @@ public sealed partial class AnnounceWindow : Window
     {
         try { _current?.Close(); } catch { /* 已销毁，忽略 */ }
         _current = null;
-        Show(msg, quiet, speak);
+        Show(msg, quiet, speak, record: false);
     }
 
     private AnnounceWindow(AnnounceMessage msg, bool quiet, bool speak)
     {
         _quiet = quiet;
         _speak = speak;
+        _msg = msg;
 
         InitializeComponent();
 
@@ -203,10 +227,12 @@ public sealed partial class AnnounceWindow : Window
     }
 
     /// <summary>播报期间又来一条：换内容 + 重走倒计时（窗口不动，不闪屏，不重放提示音）。</summary>
-    private void Replace(AnnounceMessage msg)
+    /// <returns>是否真的换上了；正在退场时返回 false（不换也不记记录）。</returns>
+    private bool Replace(AnnounceMessage msg)
     {
-        if (_exiting) return;
+        if (_exiting) return false;
 
+        _msg = msg;   // 「固定到桌面」要拿到最新的这一条，不是最初打开时的
         try { _typeTimer?.Stop(); } catch { }
         _typeTimer = null;
         _lineTexts.Clear();
@@ -234,6 +260,8 @@ public sealed partial class AnnounceWindow : Window
         if (!_countdown.IsEnabled) _countdown.Start();
 
         if (!_quiet && _speak) Tts.Speak(msg.Text);   // Speak 自带「清掉上一段再读」
+
+        return true;
     }
 
     // ════════════════════════ 入场 ════════════════════════
@@ -243,6 +271,7 @@ public sealed partial class AnnounceWindow : Window
         Fade(TopBar, 0, 1, 320, beginMs: 140);
         Fade(Footer, 0, 1, 320, beginMs: 220);
         Fade(CloseButton, 0, 1, 320, beginMs: 140);
+        Fade(PinToDesktopButton, 0, 1, 320, beginMs: 220);   // 底部按钮与页脚一同出现
 
         // 强调色竖条与正文一起入场
         AccentBar.Transitions = new Transitions
@@ -387,6 +416,7 @@ public sealed partial class AnnounceWindow : Window
         Fade(TopBar, TopBar.Opacity, 0, 200);
         Fade(Footer, Footer.Opacity, 0, 200);
         Fade(CloseButton, CloseButton.Opacity, 0, 200);
+        Fade(PinToDesktopButton, PinToDesktopButton.Opacity, 0, 200);
 
         await Task.Delay(300);
         Fade(Root, Root.Opacity, 0, 420);
@@ -664,6 +694,30 @@ public sealed partial class AnnounceWindow : Window
     // ════════════════════════ 关闭 ════════════════════════
 
     private void Close_Click(object? sender, RoutedEventArgs e) => _ = PlayOutroAsync();
+
+    /// <summary>
+    /// 固定到桌面（对齐上游 dv1.2.5-insider1.1 的表2-1）：开一张便签，然后全屏窗照常淡出关掉。
+    /// ⛔ 先开便签再走出场动画 —— 反过来的话全屏窗要等约 700ms 才关，中间两块内容抢注意力。
+    /// </summary>
+    private void PinToDesktop_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_exiting) return;
+
+        var msg = _msg;
+        if (msg is null) return;
+
+        try
+        {
+            AnnounceStickyWindow.Show(msg);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Fail("announce", ex, "固定到桌面");
+            return;
+        }
+
+        _ = PlayOutroAsync();
+    }
 
     private void Root_KeyDown(object? sender, KeyEventArgs e) => OnEscapeKeyDown(sender, e);
 

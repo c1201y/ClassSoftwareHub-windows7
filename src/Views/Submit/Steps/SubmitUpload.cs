@@ -59,6 +59,18 @@ internal static class SubmitUpload
     /// 上传一个文件，把进度与结果写进给定的控件。
     /// <paramref name="onDone"/> 在上传成功后拿到要写进数据的地址。
     /// </summary>
+    /// <param name="ct">调用方的取消令牌（自上游 dv1.2.5 对齐，V14）。图标上传不传（按上游无取消），
+    /// 预览图 / 安装包传自己的 CTS，按钮点下去即 <c>Cancel()</c>。</param>
+    /// <param name="stageText">
+    /// 阶段文案回调（在 UI 线程上调用，见 <see cref="RunStage"/>）：
+    /// 先「正在获取上传地址（域名）…」不确定态，再「已获取上传地址，正在传输…」。
+    /// 传 null 时用默认的 <see cref="ApplyStage"/> 写到 <paramref name="hint"/>。
+    /// </param>
+    /// <param name="manageButton">
+    /// 默认 true：上传期间按钮置灰，结束恢复。传 false 时由调用方把按钮切成「取消上传」
+    /// 并自行管理启用状态（预览图 / 安装包，自上游 dv1.2.5 对齐 V14）。
+    /// </param>
+    /// <param name="onTotal">进度回调里把总字节数带给调用方（安装包上传成功后回填体积用，V15）。</param>
     public static async Task UploadAsync(
         Visual owner,
         string filePath,
@@ -66,9 +78,13 @@ internal static class SubmitUpload
         Button button,
         ProgressBar? bar,
         TextBlock hint,
-        Action<OssUploadResult> onDone)
+        Action<OssUploadResult> onDone,
+        CancellationToken ct = default,
+        Action<string, bool>? stageText = null,
+        bool manageButton = true,
+        Action<long>? onTotal = null)
     {
-        button.IsEnabled = false;
+        if (manageButton) button.IsEnabled = false;
         if (bar is not null)
         {
             bar.Value = 0;
@@ -76,20 +92,32 @@ internal static class SubmitUpload
         }
 
         hint.IsVisible = true;
-        hint.Text = "正在上传…";
+        hint.Text = "正在准备上传…";
 
-        // 让用户能中途放弃长传（2.5 GB 的包在教室网络里能传很久）
-        using var cts = new CancellationTokenSource();
+        // 让用户能中途放弃长传（2.5 GB 的包在教室网络里能传很久）。
+        // 取消由调用方持有 CTS（ct）：预览图 / 安装包的按钮就是「取消上传」（V14）。
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var meter = new UploadFeedback.Meter();
+
+        var report = stageText ?? ((text, indeterminate) => ApplyStage(hint, bar, text, indeterminate));
 
         try
         {
             var progress = new Progress<UploadProgress>(p =>
             {
-                if (bar is not null) bar.Value = p.Fraction;
-                hint.Text = $"正在上传 {HumanSize(p.Sent)} / {HumanSize(p.Total)}（{p.Fraction * 100:0}%）";
+                if (p.Total > 0) onTotal?.Invoke(p.Total);
+                if (bar is not null)
+                {
+                    bar.IsIndeterminate = false;
+                    bar.Value = p.Fraction;
+                }
+                hint.Text = meter.Format(p);
             });
 
-            var result = await OssUpload.UploadAsync(filePath, purpose, progress, cts.Token);
+            // 阶段回调从线程池线程回来（OssUpload 内 ConfigureAwait(false)），改控件前先回 UI 线程
+            var result = await OssUpload.UploadAsync(
+                filePath, purpose, progress, cts.Token,
+                (text, indeterminate) => RunStage(report, text, indeterminate));
 
             onDone(result);
 
@@ -113,8 +141,34 @@ internal static class SubmitUpload
         }
         finally
         {
-            if (bar is not null) bar.IsVisible = false;
-            button.IsEnabled = true;
+            if (bar is not null)
+            {
+                bar.IsVisible = false;
+                bar.IsIndeterminate = false;
+            }
+            if (manageButton) button.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// 把 OssUpload 的阶段回调转回 UI 线程再改控件（对应上游 <c>queue.TryEnqueue</c>）。
+    /// ⚠️ 已在 UI 线程就直接调，省一次投递、也避免属性回调里改了控件却要等一帧才可见。
+    /// </summary>
+    internal static void RunStage(Action<string, bool> report, string text, bool indeterminate)
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) report(text, indeterminate);
+        else Avalonia.Threading.Dispatcher.UIThread.Post(() => report(text, indeterminate));
+    }
+
+    /// <summary>默认的阶段文案落到「进度条 + 状态行」上。</summary>
+    internal static void ApplyStage(TextBlock hint, ProgressBar? bar, string text, bool indeterminate)
+    {
+        hint.IsVisible = true;
+        hint.Text = text;
+        if (bar is not null)
+        {
+            bar.IsVisible = true;
+            bar.IsIndeterminate = indeterminate;
         }
     }
 

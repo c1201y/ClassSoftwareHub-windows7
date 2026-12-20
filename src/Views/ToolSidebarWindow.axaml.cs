@@ -84,6 +84,8 @@ public sealed partial class ToolSidebarWindow : Window
     private const int PanelLengthDip = 450;         // 展开后的长度（竖着放时=高）—— 旧算法的下限
     private const int PanelThicknessFlatDip = 112;  // 上/下边时：两行（工具一行、按钮一行）的高度
     private const int PanelLengthFlatDip = 470;     // 上/下边时：展开面板长度的**下限**（真实宽度按内容算，见 PlannedSize）
+    /// <summary>贴上/下边时，快捷应用独立行（工具与底排之间）额外占的高度（dip）。</summary>
+    private const int FlatPinnedRowHeightDip = 56;
 
     /// <summary>展开面板高度占比的允许区间（「侧边布局」页那根滑块的上下限）。</summary>
     public const double MinHeightRatio = 0.45;
@@ -2431,19 +2433,46 @@ public sealed partial class ToolSidebarWindow : Window
     }
 
     /// <summary>
+    /// 快捷应用栏摆在工具上方（竖排时）。对应「侧边栏 → 快捷应用的位置」=
+    /// 工具左侧 / 工具上方（上游 dv1.2.5 的 <c>SidebarPinnedPosition</c>）。
+    /// 横条（贴上/下边）不吃这项：固定排在「工具」与「底排」之间。
+    /// </summary>
+    private bool PinnedAbove =>
+        !IsFlat && string.Equals(App.Settings.Current.SidebarPinnedPosition, "top", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 快捷应用独立栏额外占的宽度：只有「竖排 + 摆在左侧 + 真有应用」时才另起一列，
+    /// 与上游 SoftwareBarWidth 同口径（左栏 = 工具列的内宽 + 1 的右侧分隔线）。
+    /// </summary>
+    private int SoftwareBarWidth =>
+        HasPinnedApps && !IsFlat && !PinnedAbove ? SoftwarePaneWidth + 1 : 0;
+
+    /// <summary>左侧快捷应用栏的宽度（= 工具列内宽，与上游 CellWidth 同口径；面板边距 10 + 分隔线 1）。</summary>
+    private int SoftwarePaneWidth => Math.Max(48, ExpandedThicknessDip - 10);
+
+    /// <summary>磁贴按钮（Tag = pinapp:…）—— 与模块按钮共用 _toolButtons，算工具行列数时要扣掉。</summary>
+    private static bool IsPinnedButton(Button b) =>
+        b.Tag is string t && t.StartsWith("pinapp:", StringComparison.Ordinal);
+
+    private int ModuleButtonCount =>
+        Math.Max(1, _toolButtons.Count(b => !IsPinnedButton(b)));
+
+    /// <summary>
     /// 按 AppSettings.SidebarModuleIds（= 「侧边布局」页里勾选+排序的结果）生成工具按钮。
     /// 清单里认不出来的 id（老设置里存了后来删掉的模块）直接跳过，不会崩。
     /// </summary>
     private void BuildToolButtons()
     {
         ToolStack.Children.Clear();
+        SoftwareStack.Children.Clear();
         _toolButtons.Clear();
 
-        // 快捷应用（自上游 dv1.2.4-insider1.4 移植）：模块单独取出，渲染成应用磁贴而不是模块按钮
-        //（磁贴插在工具按钮前面 —— 上游也是把 pinned 拆出主按钮流）。
+        // 快捷应用（自上游 dv1.2.4-insider1.4 移植）：模块单独取出，渲染成独立应用栏的磁贴而不是模块按钮
+        //（自上游 dv1.2.5 起按 SidebarPinnedPosition 摆左侧 / 上方 / 横条中间；磁贴不再混进 ToolStack 按钮流）。
         var (pinnedModule, pinnedApps) = TakePinned();
         var pinnedUsed = pinnedModule is not null && pinnedApps.Count > 0
             ? AddPinnedTiles(pinnedApps) : 0;
+        if (pinnedUsed == 0) SoftwarePane.IsVisible = false;
 
         foreach (var id in App.Settings.Current.SidebarModuleIds ?? Array.Empty<string>())
         {
@@ -2531,15 +2560,15 @@ public sealed partial class ToolSidebarWindow : Window
     // ── 快捷应用磁贴（自上游 dv1.2.4-insider1.4 移植）──────────────────────
 
     /// <summary>
-    /// 把应用铺成磁贴，插在工具按钮前面；返回铺下的颗数（给「还没选模块」提示做判断）。
+    /// 把应用铺成磁贴，放进独立的应用栏（<see cref="SoftwareStack"/>，容器 <see cref="SoftwarePane"/>）；
+    /// 返回铺下的颗数（给「还没选模块」提示做判断）。
     ///
     /// <para>
-    /// 与上游的差别（取舍）：上游把快捷应用拆成独立栏（SoftwarePane，按
-    /// <c>SidebarPinnedPosition</c> 摆左列 / 上方 / 横条三段）；本地侧边栏是单列 / 横排的
-    /// 自绘按钮流（<c>ToolsScroll &gt; ToolStack</c>），没有那个三栏结构，
-    ///    新增该设置还牵扯设置页，超出本次移植范围 —— 故磁贴直接进本地已有的按钮流，
-    ///    外观与模块按钮同款（图标 + 短名，尺寸/间距随贴边自动跟，见 ApplyEdgeLayout 对
-    ///    <see cref="_toolButtons"/> 的统一处理）。
+    /// 2026-12-19 对齐上游 dv1.2.5：快捷应用不再插在工具按钮流里，而是独立成栏，按
+    /// <c>SidebarPinnedPosition</c> 摆：竖排 left = 左侧贯穿整列的独立列（<see cref="ApplyBodyLayout"/>），
+    /// top = 排在工具上方（同一列、独立行），贴上/下边 = 夹在「工具」与「底排」之间的一行。
+    /// 图标网格样式（<c>UseGridStyle</c>）下仍由 <see cref="BuildGridButtons"/> 把磁贴铺进网格，
+    /// 不丢快捷应用入口。
     /// </para>
     ///
     /// <para>
@@ -2549,13 +2578,16 @@ public sealed partial class ToolSidebarWindow : Window
     /// </summary>
     private int AddPinnedTiles(List<PinnedApp> apps)
     {
+        SoftwareStack.Children.Clear();
         foreach (var app in apps)
         {
             var btn = BuildPinnedTile(app);
-            ToolStack.Children.Add(btn);
+            SoftwareStack.Children.Add(btn);
             _toolButtons.Add(btn);
         }
 
+        // 独立栏有没有内容：没应用时整块栏藏掉（行列归属见 ApplyBodyLayout）。
+        SoftwarePane.IsVisible = apps.Count > 0;
         return apps.Count;
     }
 
@@ -3457,7 +3489,7 @@ public sealed partial class ToolSidebarWindow : Window
                 else if (string.Equals(m.WindowTool, "qrcode", StringComparison.Ordinal))
                     QrShareWindow.Show();                         // 二维码分享小浮窗（1.2.3-insider1.1）
                 else if (string.Equals(m.WindowTool, "markdown", StringComparison.Ordinal))
-                    MarkdownWindow.Show();                        // Markdown 写作窗（1.2.3-insider1.1）
+                    MarkdownStudioWindow.Show();                  // Markdown 工作台（自上游 1.2.5 对齐，2026-12-19）
                 else if (string.Equals(m.WindowTool, "free-view", StringComparison.Ordinal))
                     FreeViewWindow.Show();                        // 自由视角（1.2.3-insider1.2）
                 else
@@ -4308,6 +4340,103 @@ public sealed partial class ToolSidebarWindow : Window
 
     // ── 排版 / 位置 / 尺寸 ───────────────────────────────────
 
+    /// <summary>
+    /// 竖排时快捷应用栏（在左 / 在上）实际占的高度，含它与工具之间那 3 dip 间距。
+    /// 最多显示 3 行（横条同口径），多出来的在栏内滚动。
+    /// </summary>
+    private double TopSoftwareBarHeight()
+    {
+        if (IsFlat || !PinnedAbove || !HasPinnedApps) return 0;
+        var count = _toolButtons.Count(IsPinnedButton);
+        if (count <= 0) return 0;
+        var rows = Math.Min(count, TopSoftwareMaxRows);
+        // 磁贴最小高度 52（ApplyEdgeLayout 统一下发），行间距 3，再加它与工具之间那 3 dip
+        return rows * 52 + Math.Max(0, rows - 1) * 3 + 3;
+    }
+
+    /// <summary>「应用在工具上方」最多占几行，再多在栏内滚动。</summary>
+    private const int TopSoftwareMaxRows = 3;
+
+    /// <summary>
+    /// 快捷应用独立栏与工具区 / 分隔线 / 底排共用 <see cref="BodyArea"/>，这里只切行列归属
+    /// （上游 dv1.2.5 的 ApplyBodyLayout；⛔ 不搬控件，避免丢滚动位置与焦点）。
+    ///   · 横条（贴上/下边）：工具 / 快捷应用 / 分隔线 / 底排，自上而下四段；
+    ///   · 竖排·快捷应用在上：上方快捷应用栏 + 下方 工具 / 分隔线 / 底排；
+    ///   · 竖排·快捷应用在左：左列快捷应用栏（贯穿工具到底排）+ 右列 工具 / 分隔线 / 底排。
+    /// </summary>
+    private void ApplyBodyLayout()
+    {
+        try
+        {
+            var flat = IsFlat;
+            var above = !flat && PinnedAbove && HasPinnedApps;
+            // 没勾快捷应用模块 / 没应用：SoftwarePane.IsVisible 为 false，按默认左列位置摆着不占宽。
+            var left = !flat && !above;
+
+            BodyArea.RowDefinitions[1].Height = flat ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+
+            SoftwareStack.Orientation = flat ? Orientation.Horizontal : Orientation.Vertical;
+            SoftwareStack.Spacing = flat ? 8 : 3;
+            SoftwareStack.HorizontalAlignment = flat
+                ? Avalonia.Layout.HorizontalAlignment.Center
+                : Avalonia.Layout.HorizontalAlignment.Stretch;
+
+            SoftwareScroll.VerticalScrollBarVisibility = flat ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+            SoftwareScroll.HorizontalScrollBarVisibility = flat ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            SoftwareScroll.MaxHeight = !flat && PinnedAbove && HasPinnedApps
+                ? Math.Max(0, TopSoftwareBarHeight() - 3)
+                : double.PositiveInfinity;
+            SoftwareScroll.MaxWidth = double.PositiveInfinity;
+            SoftwareScroll.MinHeight = 0;
+
+            if (flat)
+            {
+                Place(SoftwarePane, 1, 0, 1, 2);
+                Place(ToolsScroll, 0, 0, 1, 2);
+                Place(Sep, 2, 0, 1, 2);
+                Place(FooterStack, 3, 0, 1, 2);
+                SoftwarePane.BorderThickness = new Thickness(0);
+                SoftwarePane.Width = double.NaN;
+                // 行距 3（Avalonia 的 Grid 没有 RowSpacing，用上边距让位）；与底排/分隔线留缝
+                SoftwarePane.Margin = new Thickness(0, 3, 0, 0);
+                return;
+            }
+
+            if (above)
+            {
+                Place(SoftwarePane, 0, 0, 1, 2);
+                Place(ToolsScroll, 1, 0, 1, 2);
+                Place(Sep, 2, 0, 1, 2);
+                Place(FooterStack, 3, 0, 1, 2);
+                SoftwarePane.BorderThickness = new Thickness(0, 0, 0, 1);
+                SoftwarePane.Width = double.NaN;
+                SoftwarePane.Margin = new Thickness(0, 0, 0, 3);
+                return;
+            }
+
+            // 竖排·快捷应用栏在左：左列贯穿（RowSpan 3 = 工具 / 分隔线 / 底排），右列照旧。
+            Place(SoftwarePane, 1, 0, 3, 1);
+            Place(ToolsScroll, 1, 1, 1, 1);
+            Place(Sep, 2, 1, 1, 1);
+            Place(FooterStack, 3, 1, 1, 1);
+            SoftwarePane.BorderThickness = new Thickness(0, 0, 1, 0);
+            SoftwarePane.Width = left ? SoftwarePaneWidth : double.NaN;
+            SoftwarePane.Margin = new Thickness(0);
+
+            static void Place(Control el, int row, int col, int rowSpan, int colSpan)
+            {
+                Grid.SetRow(el, row);
+                Grid.SetColumn(el, col);
+                Grid.SetRowSpan(el, rowSpan);
+                Grid.SetColumnSpan(el, colSpan);
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("sidebar", "快捷应用栏排版", ex, Core.LogLevel.Debug);
+        }
+    }
+
     /// <summary>按贴的边决定排版：贴左右 = 一列；贴上/下 = 两行（工具一行、按钮一行）。</summary>
     private void ApplyEdgeLayout()
     {
@@ -4319,6 +4448,10 @@ public sealed partial class ToolSidebarWindow : Window
             // 收起状态：窗口本身就是那条边条（厚/长见 CollapsedDipW/H），内芯只在
             // 「圆角抓手」样式里画（见 ApplyCollapsedGrip）。
             ApplyCollapsedGrip();
+
+            // 容器只改行列归属，不搬控件（上游 2026-11-22 的结论：搬运会丢滚动位置与焦点）。
+            // 快捷应用独立栏见 SoftwarePane / SoftwareStack（磁贴在 BuildToolButtons → AddPinnedTiles 里铺）。
+            ApplyBodyLayout();
 
             // 展开面板：工具区滚动，底栏固定停靠，避免按钮增多后把「隐藏 / 打开应用」裁掉。
             TitleRow.IsVisible = !flat;
@@ -4592,8 +4725,9 @@ public sealed partial class ToolSidebarWindow : Window
     private PixelSize PlannedSize()
     {
         var scale = Scale();
-        // 模块数量：按钮 52 + 间距 3；竖着时面板高度 = 200 + 55×个数（少于 4 个也不缩太多，免得看着空）
-        var count = Math.Max(1, _toolButtons.Count);
+        // 工具按钮数（不含快捷应用磁贴 —— 它们自上游 1.2.5 起独立成栏，不占工具流，见 ModuleButtonCount）
+        var count = ModuleButtonCount;
+        var pinnedCount = _toolButtons.Count(IsPinnedButton);
         // 底排现在能看见几颗（逐颗开关，见 VisibleFooterCount）：尺寸处处按它算，
         // 少一颗竖条矮一截、横条窄一截，一颗不剩时横条还会从两行变一行（薄一截）。
         var footerCount = VisibleFooterCount();
@@ -4621,17 +4755,25 @@ public sealed partial class ToolSidebarWindow : Window
                     // 宽度取**两行里更宽的那行**：底排是固定几颗（不被裁的硬要求），
                     // 工具行多到放不下时由 ToolsScroll 横向滚动兜底。
                     var toolsRow = count * 64 + (count - 1) * 8 + FlatRowPadDip;
+                    // 快捷应用行（贴上/下边时夹在工具与底排之间，自上游 1.2.5 起独立一行）
+                    var pinnedRow = pinnedCount > 0
+                        ? pinnedCount * 64 + (pinnedCount - 1) * 8 + FlatRowPadDip
+                        : 0;
                     var footerRow = footerCount > 0
                         ? footerCount * FooterFlatButtonWidthDip
                           + (footerCount - 1) * FooterFlatSpacingDip + FlatRowPadDip
                         : 0;
 
-                    dipW = (int)Math.Min(Math.Max(Math.Max(PanelLengthFlatDip, toolsRow), footerRow), lim.W);
-                    dipH = footerCount > 0 ? PanelThicknessFlatDip : PanelThicknessFlatBareDip;
+                    dipW = (int)Math.Min(Math.Max(Math.Max(PanelLengthFlatDip, toolsRow), Math.Max(footerRow, pinnedRow)), lim.W);
+                    dipH = (footerCount > 0 ? PanelThicknessFlatDip : PanelThicknessFlatBareDip)
+                        + (pinnedCount > 0 ? FlatPinnedRowHeightDip : 0);
+                    // 顶多占工作区的 92%，别把横条撑到屏幕外
+                    dipH = (int)Math.Min(dipH, lim.H);
                 }
                 else
                 {
-                    dipW = ExpandedThicknessDip;
+                    // 竖排：快捷应用栏在左时额外加一列（SoftwareBarWidth；在左/在上/未勾选时是 0）
+                    dipW = ExpandedThicknessDip + SoftwareBarWidth;
                     // 展开后实际要多高：让内容自己报，见 ExpandedHeight
                     dipH = ExpandedHeight(dipW, lim.H);
                 }
@@ -4663,9 +4805,21 @@ public sealed partial class ToolSidebarWindow : Window
 
         try
         {
-            ExpandedView.Measure(new Size(dipW, double.PositiveInfinity));
-            var want = ExpandedView.DesiredSize.Height;
-            if (want > 1) return (int)Math.Min(Math.Ceiling(want) + 2, limitH);   // +2 给边框留余量
+            // 快捷应用栏在左时它贯穿整列、不参与定高：量之前把它的最大高度压成 0，
+            // 否则应用一多面板就跟着长高（上游 MeasurePanelHeight 同一条修法）。
+            var pinInColumn = !IsFlat && !(PinnedAbove && HasPinnedApps);
+            var cap = SoftwarePane.MaxHeight;
+            if (pinInColumn) SoftwarePane.MaxHeight = 0;
+            try
+            {
+                ExpandedView.Measure(new Size(dipW, double.PositiveInfinity));
+                var want = ExpandedView.DesiredSize.Height;
+                if (want > 1) return (int)Math.Min(Math.Ceiling(want) + 2, limitH);   // +2 给边框留余量
+            }
+            finally
+            {
+                if (pinInColumn) SoftwarePane.MaxHeight = cap;
+            }
         }
         catch (Exception ex)
         {
@@ -4673,10 +4827,11 @@ public sealed partial class ToolSidebarWindow : Window
         }
 
         // 兜底：不 Measure 了，按行数估算（跟按钮实际高度走，别写死数字）
-        // 本移植版工具区是**单列**（没有上游的「每行三个」），所以行数 = 按钮数
-        var rows = Math.Max(1, _toolButtons.Count);
+        // 工具区是**单列**（没有上游的「每行三个」），行数 = 模块按钮数（快捷应用磁贴独立成栏，不计入）
+        var rows = ModuleButtonCount;
         var fn = VisibleFooterCount();
-        var body = 34 + rows * (52 + 3) + (fn > 0 ? 10 + fn * (44 + 2) : 0) + 14;
+        var above = TopSoftwareBarHeight();
+        var body = 34 + above + rows * (52 + 3) + (fn > 0 ? 10 + fn * (44 + 2) : 0) + 14;
         return (int)Math.Min(body, limitH);
     }
 
@@ -4692,12 +4847,18 @@ public sealed partial class ToolSidebarWindow : Window
         var footerCount = VisibleFooterCount();
 
         if (IsFlat)
+        {
+            // 横条：快捷应用独立行（夹在工具与底排之间）另加一段高度，封顶在工作区内
+            var flatH = (footerCount > 0 ? PanelThicknessFlatDip : PanelThicknessFlatBareDip)
+                + (HasPinnedApps ? FlatPinnedRowHeightDip : 0);
             return (Math.Min(workW, Math.Max(PanelLengthFlatDip, workW * 0.92)),
-                    footerCount > 0 ? PanelThicknessFlatDip : PanelThicknessFlatBareDip);
+                    Math.Min(workH, flatH));
+        }
 
-        // 竖条的高度上限＝「工作区高度 × 用户调的比例」（0.45~0.95，默认 0.75），
+        // 竖条：快捷应用栏在左时额外加一列（SoftwareBarWidth，在左/在上/未勾选时是 0）
+        // 高度上限＝「工作区高度 × 用户调的比例」（0.45~0.95，默认 0.75），
         //    不要拿"屏幕的 85%"当下限 —— 那正是「模块少还空一大块」的根源（见 ExpandedHeight）。
-        return (ExpandedThicknessDip, workH * SingleColumnMaxHeightRatio);
+        return (Math.Min(workW, ExpandedThicknessDip + SoftwareBarWidth), workH * SingleColumnMaxHeightRatio);
     }
 
     /// <summary>工具区最多能占多高/多宽（面板高度 - 标题/分隔线/底排按钮）。</summary>
@@ -4732,7 +4893,9 @@ public sealed partial class ToolSidebarWindow : Window
                 // 底排：可见 n 颗 → n×44 + (n−1)×2；一颗都不显示时这段是 0（工具区能多吃掉这份高度）
                 var fn = VisibleFooterCount();
                 var footer = fn > 0 ? fn * 44 + (fn - 1) * 2 : 0;
-                var chrome = title + 7 + footer + 17 + 9;                // + 分隔线 + 面板 padding + 几个间距
+                // 快捷应用栏摆在工具上方时，上面那条要单独留出高度（在左时整列贯穿，不占工具区高度）
+                var above = TopSoftwareBarHeight();
+                var chrome = title + 7 + footer + 17 + 9 + above;        // + 分隔线 + 面板 padding + 几个间距
                 var max = Math.Max(120, ExpandedLimits().H - chrome);
                 ToolsScroll.MaxHeight = max;
                 // 锁定高度时把工具区撑到上限：底排按钮贴住面板下沿，空白留在工具与底排之间会很难看

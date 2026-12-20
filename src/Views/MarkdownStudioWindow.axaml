@@ -12,7 +12,14 @@
       ⛔ 视图只有「编辑 / 预览」两档，不保留分栏 —— 分栏等于要求预览随每次输入重排，
          那正是输入卡顿与插入符节奏被打断的来源（上游 2026-12-05 定）。
     -->
-    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+    <!--
+      ⚠️ 拖放打开（自上游 dv1.2.5 移植，上游 MarkdownStudioWindow.xaml.cs:129-131 / 789-805）：
+         Avalonia 的拖放是附加事件，挂在根 Grid 上 —— 拖到窗口任何位置都认。
+         只接受 .md / .markdown / .txt（与「打开」对话框同一口径），其余在 Root_DragOver 里不亮 Copy 光标。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}"
+          DragDrop.AllowDrop="True"
+          DragDrop.DragOver="Root_DragOver" DragDrop.Drop="Root_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="32" />
             <RowDefinition Height="Auto" />

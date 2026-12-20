@@ -1,4 +1,4 @@
-﻿; ══════════════════════════════════════════════════════════════════════
+; ══════════════════════════════════════════════════════════════════════
 ;  ClassSoftwareHub · Windows 7 移植版 — Inno Setup 6 安装脚本
 ;
 ;  编译（在工程根目录）：
@@ -22,7 +22,7 @@
 
 ; ⚠️ 唯一的版本号来源，必须和 Core/ShellConfig.cs 的 ShellVersion 一字不差（写在这里时**不带** dv 前缀）
 #ifndef DesktopVersion
-  #define DesktopVersion "1.2.3"
+  #define DesktopVersion "1.2.5"
 #endif
 
 ; ── 双轨打包（自上游 insider1.5 移植，2026-12-07）──────────────────────
@@ -121,8 +121,8 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesub
 
 [Icons]
 ; 快捷方式指向**启动器**：路径永远不变，以后更新只换 app\ 子目录
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; AppUserModelID: "c1201y.ClassSoftwareHub.Desktop"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; AppUserModelID: "c1201y.ClassSoftwareHub.Desktop"
 
 [Run]
 ; 装完自动拉起应用（交互安装、应用内更新的静默安装都算）。
@@ -160,8 +160,54 @@ begin
   Result := CheckForMutexes('{#AppName}.Desktop.SingleInstance');
 end;
 
+/// <summary>递归清空目录内容（保留目录本身）。删除失败返回 False。</summary>
+/// <remarks>
+/// 边枚举边删除时，FindNext 在部分系统上可能跳过条目 —— 所以外层按「本轮删掉过就再扫一遍」循环，
+/// 直到一轮里没有任何改动为止（失败时 RemovedAny=False 自然结束，不会空转）。
+/// 自上游 main（2026-12-15）移植：瘦包覆盖完整包时清掉旧的自包含运行时残留，见 PrepareToInstall。
+/// </remarks>
+function DeleteDirContents(const Dir: String): Boolean;
+var
+  FindRec: TFindRec;
+  Item: String;
+  RemovedAny: Boolean;
+begin
+  Result := True;
+  repeat
+    RemovedAny := False;
+    if not FindFirst(AddBackslash(Dir) + '*', FindRec) then
+      Exit;
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          Item := AddBackslash(Dir) + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          begin
+            if DeleteDirContents(Item) then
+            begin
+              if RemoveDir(Item) then
+                RemovedAny := True
+              else
+                Result := False;
+            end
+            else
+              Result := False;
+          end
+          else if DeleteFile(Item) then
+            RemovedAny := True
+          else
+            Result := False;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  until not RemovedAny;
+end;
+
 /// <summary>
-/// 安装前把还在运行的旧版本关掉。
+/// 安装前把还在运行的旧版本关掉；瘦包覆盖完整包时顺带清掉旧的自包含运行时残留。
 ///
 /// 为什么非自己动手不可（与 WinUI 版同因，2026-10-01 实测）：
 ///   ① 客户端的"关闭窗口"默认是收进托盘，进程不退；
@@ -171,35 +217,67 @@ end;
 ///      而本应用把 WM_CLOSE 吞去收托盘了 → RM 永远关不掉它。
 ///   所以：先 `taskkill`（不带 /F）礼貌请一次，还不退就强杀。
 ///   应用无未保存状态、设置即时落盘，被杀不丢数据；[Run] 段随后会把它拉起来。
+///
+/// 瘦包覆盖完整包（自上游 main 2026-12-15 移植）：完整包是自包含的，目录里有 coreclr.dll 等一套运行时；
+/// 瘦包不带这些文件，而 Inno 的 [Files] 只覆盖同名文件、不删除旧文件 —— 不清理就会变成
+/// "自称依赖全局 .NET、却躺着一套自包含运行时"的混装目录，启动直接失败（apphost 弹英文报错）。
+/// 所以先记下"原目录是完整包"，杀掉旧进程后清空本应用目录再复制瘦包。
+/// ⚠️ Win7 版同为「启动器（根目录）+ app 子目录」两层：根目录只有启动器，旧运行时都在 app\ 下，
+///    所以这里清的是 {app}\app，根目录的启动器不删（它就是 {app}\{#AppExeName}，清掉会连
+///    自己的文件/快捷方式目标一起没了；且瘦包与完整包的启动器是同一个，不需要换）。
 /// </summary>
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   R: Integer;
+  #ifdef Slim
+  OldWasFull: Boolean;
+  #endif
 begin
   Result := '';
-  if not AppIsRunning() then
-    Exit;
 
-  if not WizardSilent() then
+  // 瘦包不能装进「已经装了完整包」的目录（2026-12-11）—— 2026-12-15 按上游 main 改为"清掉再装"。
+  // ⚠️ 上游记的是 {app}\coreclr.dll；本版两层结构，运行时在 {app}\app 下。
+  #ifdef Slim
+  OldWasFull := FileExists(AddBackslash(WizardDirValue) + 'app\coreclr.dll');
+  #endif
+
+  if AppIsRunning() then
   begin
-    if MsgBox('检测到 {#AppName} 正在运行，安装前需要先关闭它。' + #13#10 + #13#10 +
-              '是否继续？', mbConfirmation, MB_YESNO) = IDNO then
+    if not WizardSilent() then
     begin
-      Result := '安装已取消：请先关闭 {#AppName} 再运行安装程序。';
-      Exit;
+      if MsgBox('检测到 {#AppName} 正在运行，安装前需要先关闭它。' + #13#10 + #13#10 +
+                '是否继续？', mbConfirmation, MB_YESNO) = IDNO then
+      begin
+        Result := '安装已取消：请先关闭 {#AppName} 再运行安装程序。';
+        Exit;
+      end;
+    end;
+
+    // ① 先好好请一次
+    Exec('cmd.exe', '/c taskkill /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Sleep(1500);
+
+    // ② 还不退就强杀
+    if AppIsRunning() then
+    begin
+      Exec('cmd.exe', '/c taskkill /F /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, R);
+      Sleep(600);
     end;
   end;
 
-  // ① 先好好请一次
-  Exec('cmd.exe', '/c taskkill /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, R);
-  Sleep(1500);
-
-  // ② 还不退就强杀
-  if AppIsRunning() then
+  #ifdef Slim
+  // 仅当 app 目录里确实躺着本应用（有主程序）时才清，避免用户把安装目录指到别处时误删其他文件。
+  // 用户数据（设置、缓存、安装包）在 %LOCALAPPDATA%\ClassSoftwareHub，不在安装目录里，不受影响。
+  if OldWasFull and FileExists(AddBackslash(WizardDirValue) + 'app\{#AppExeName}') then
   begin
-    Exec('cmd.exe', '/c taskkill /F /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, R);
-    Sleep(600);
+    DeleteDirContents(AddBackslash(WizardDirValue) + 'app');
+    if FileExists(AddBackslash(WizardDirValue) + 'app\coreclr.dll') then
+    begin
+      Result := '未能清理旧版本留下的运行时文件，请关闭占用安装目录的程序后重试。';
+      Exit;
+    end;
   end;
+  #endif
 end;
 
 /// <summary>NT 内核号 → 用户认识的商品名。</summary>
@@ -352,10 +430,148 @@ begin
   Result := ShellExec('open', Url, '', '', SW_SHOWNORMAL, ewNoWait, Err);
 end;
 
+/// <summary>
+/// 有没有 VC++ 2015-2022 x64 运行库（自上游 RuntimeProbe / HasVcRuntime 移植，2026-12-18）。
+/// .NET 6 的宿主与 WebView2 原生组件依赖 VCRUNTIME140；缺了连中文报错都没有。
+/// 三个 DLL 都在才认（半套 VC++ 同样会失败）；文件不在再查注册表键兜底。
+/// ⚠️ 本版安装包只出 win-x64（ArchitecturesAllowed=x64compatible），所以只查 x64。
+/// </summary>
+function HasVcRuntime(): Boolean;
+var
+  Installed: Cardinal;
+begin
+  Result :=
+    FileExists(ExpandConstant('{sys}\VCRUNTIME140.dll')) and
+    FileExists(ExpandConstant('{sys}\VCRUNTIME140_1.dll')) and
+    FileExists(ExpandConstant('{sys}\msvcp140.dll'));
+
+  if Result then Exit;
+
+  Result := RegQueryDWordValue(HKLM64,
+    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64', 'Installed', Installed)
+    and (Installed = 1);
+end;
+
+/// <summary>
+/// 把文件名里的数字补成四位，得到一个能按字典序比较的版本键：
+/// "…-dv1.2.10.exe" → "…-dv000100020010.exe"，于是 1.2.10 &gt; 1.2.9（直接用字符串比会反过来）。
+/// ⛔ 不要改用 FileAge/FileSize 排序：Pascal Script 里没有 FileAge，Int64 比较会报 Type mismatch。
+/// （自上游 main 移植，2026-12-18。）
+/// </summary>
+function VersionSortKey(const Text: String): String;
+var
+  i: Integer;
+  Num, Ch: String;
+begin
+  Result := '';
+  Num := '';
+
+  for i := 1 to Length(Text) do
+  begin
+    Ch := Copy(Text, i, 1);
+    if (Ch >= '0') and (Ch <= '9') then
+      Num := Num + Ch
+    else
+    begin
+      if Num <> '' then
+      begin
+        while Length(Num) < 4 do Num := '0' + Num;
+        Result := Result + Num;
+        Num := '';
+      end;
+      if Ch <> '.' then Result := Result + Ch;
+    end;
+  end;
+
+  if Num <> '' then
+  begin
+    while Length(Num) < 4 do Num := '0' + Num;
+    Result := Result + Num;
+  end;
+end;
+
+/// <summary>
+/// 本地缓存的回滚包（自上游 main 移植，2026-12-18）。
+/// ⛔ 只在本机 updates 目录里找，**绝不联网下载**：找不到就走"无法回滚"的分支。
+/// 只认完整包 —— 名字带 -slim 的是瘦包，而机器缺运行库时它正是装不起来的那个，拿它回滚等于原地踏步。
+/// 也没必要拿自己（正在运行的这个安装包）当回滚目标。
+/// ⚠️ Win7 版安装包名形如 ClassSoftwareHub-Setup-win7-dv1.2.4.exe（setup 关键词与 -slim 约定都一致）。
+/// </summary>
+function FindRollbackInstaller(): String;
+var
+  FindRec: TFindRec;
+  Dir, Name, Lower, Best, SelfName, Key, BestKey: String;
+begin
+  Result := '';
+  Dir := ExpandConstant('{localappdata}\ClassSoftwareHub\updates');
+  if not DirExists(Dir) then Exit;
+
+  SelfName := Lowercase(ExtractFileName(ExpandConstant('{srcexe}')));
+  Best := '';
+  BestKey := '';
+
+  if FindFirst(AddBackslash(Dir) + '*.exe', FindRec) then
+  begin
+    try
+      repeat
+        Name := FindRec.Name;
+        Lower := Lowercase(Name);
+
+        if (Pos('-slim', Lower) = 0) and (Pos('setup', Lower) > 0) and (Lower <> SelfName) then
+        begin
+          Key := VersionSortKey(Lower);
+          if (Best = '') or (Key > BestKey) then
+          begin
+            BestKey := Key;
+            Best := Name;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+
+  if Best <> '' then
+    Result := AddBackslash(Dir) + Best;
+end;
+
+/// <summary>
+/// 记一笔「这个版本在本机装不起来/跑不起来，已回滚」（自上游 main 移植，2026-12-18）。
+/// 与桌面版的 RollbackCache 读同一份 %LOCALAPPDATA%\ClassSoftwareHub\rollback.txt：
+/// 桌面版检查更新时据此跳过该版本，否则旧版启动后会自动下载并再次安装坏包，形成死循环。
+/// 写不进去只是少一层保护，不拦回滚本身。
+/// </summary>
+function WriteRollbackMarker(const BlockedVersion, Reason: String): Boolean;
+var
+  Path, Dir: String;
+begin
+  Result := False;
+  try
+    Path := ExpandConstant('{localappdata}\ClassSoftwareHub\rollback.txt');
+    Dir := ExtractFileDir(Path);
+    if not DirExists(Dir) then
+      if not ForceDirectories(Dir) then
+        Exit;
+    Result := SaveStringToFile(Path,
+      'blocked=' + BlockedVersion + #13#10 +
+      'at=' + GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':') + #13#10 +
+      'reason=' + Reason + #13#10, False);
+  except
+    Result := False;
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 var
   Why: String;
   Choice: Integer;
+  // 只有瘦包才会用到（完整包里运行库是自带的，不需要检查）；不包 #ifdef 会报 Hint 未使用
+  #ifdef Slim
+  Missing: String;
+  RollbackPath: String;
+  R: Integer;
+  #endif
 begin
   Result := True;
 
@@ -375,17 +591,61 @@ begin
     Exit;
   end;
 
-  // ── 1.5 瘦包前置检查（自上游 insider1.5 移植，2026-12-07）────────
-  // 不含运行时的包要靠机器上已有的 .NET 6 桌面运行时；没有就跑不起来，
-  // 与其装完弹一个 .NET 的报错，不如在这里说清楚并给出完整包的入口。
+  // ── 1.5 瘦包前置检查（自上游 insider1.5 移植，2026-12-07；2026-12-18 按 main 补齐检测项与回滚）──
+  // 不含运行时的包要靠机器上已有的 .NET 6 桌面运行时 + VC++ 运行库；缺一样装完就是打不开。
+  // 与其装完弹一个英文的 .NET 报错（用户看不懂，还以为软件坏了），不如在这里一次说全。
+  // ⚠️ Win7 版不查 Windows App Runtime：Win7 没有 MSIX 体系、也装不上它（上游那项在 Win7 不适用）。
   #ifdef Slim
+  Missing := '';
   if not HasDotNet6Desktop() then
+    Missing := Missing + #13#10 + '· .NET 6 桌面运行时';
+  if not HasVcRuntime() then
+    Missing := Missing + #13#10 + '· Microsoft Visual C++ 运行库（x64）';
+
+  if Missing <> '' then
   begin
+    // ① 本地有缓存包 —— 优先回滚，而不是把用户推到网上去（上游 2026-12-13 定）。
+    //    应用内更新是静默装的，没人可问：直接装回旧版，否则用户看到的是「更新完打不开」。
+    RollbackPath := FindRollbackInstaller();
+    if RollbackPath <> '' then
+    begin
+      if WizardSilent()
+         or (MsgBox(
+               '这个安装包不含运行库，而这台电脑缺少下面这些组件：' + #13#10 + Missing + #13#10 + #13#10 +
+               '不过本地缓存着上一个版本的完整安装包：' + #13#10 +
+               '· ' + ExtractFileName(RollbackPath) + #13#10 + #13#10 +
+               '要现在用它回滚安装吗？（旧版本是自带运行库的，装完即可使用）',
+               mbConfirmation, MB_YESNO) = IDYES) then
+      begin
+        // 先记下"这一版在这台机器上跑不起来"，再拉起旧包回滚 —— 旧版启动后的自动更新检查
+        // 会跳过它，避免"更新 → 缺运行库 → 回滚 → 旧版又自动装回来"的死循环。
+        WriteRollbackMarker('{#DesktopVersion}', '缺少运行库，已回滚');
+        Exec(RollbackPath, '/SILENT /SP- /NORESTART', '', SW_SHOW, ewNoWait, R);
+        Result := False;
+        Exit;
+      end;
+
+      Result := False;
+      Exit;
+    end;
+
+    // ② 本地也没有 —— 如实说清「无法自动重装」，⛔ 不从网络下载安装包
+    Missing :=
+      '这个安装包不含运行库，需要机器上已经装好下面这些组件：' + #13#10 + Missing + #13#10 + #13#10 +
+      '缺少这些组件时装上去是打不开的。本地也没有留着可用的旧版本安装包，无法自动回滚重装。';
+
+    if WizardSilent() then
+    begin
+      MsgBox(Missing + #13#10 + #13#10 +
+             '请改用「含运行时」的完整安装包。', mbCriticalError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+
     Choice := MsgBox(
-      '这个安装包不含运行库，需要机器上已装 .NET 6 桌面运行时。' + #13#10 +
-      '当前没有检测到它。' + #13#10 + #13#10 +
+      Missing + #13#10 + #13#10 +
       '可以改用「含运行时」的完整安装包（体积更大，装完即可使用）。' + #13#10 + #13#10 +
-      '现在打开下载页？',
+      '现在手动打开下载页？',
       mbCriticalError, MB_YESNO);
     if Choice = IDYES then
       OpenUrl(WebUrl);

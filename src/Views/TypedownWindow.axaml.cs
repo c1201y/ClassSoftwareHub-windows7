@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
@@ -6,6 +6,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using ClassSoftwareHub.Desktop.Core;
 using ClassSoftwareHub.Desktop.Platform;
@@ -77,18 +79,15 @@ public sealed partial class TypedownWindow : Window
     {
         try
         {
-            var created = false;
-            if (_instance is null)
-            {
-                _instance = new TypedownWindow();
-                created = true;
-            }
-
-            var win = _instance;
+            var win = _instance ??= new TypedownWindow();
             // ⚠️ 实例 Show() 与静态 Show() 同名遮蔽（PORTING.md §5.2）：实例显示必须 base 转发。
             ((Window)win).Show();
             win.Activate();
-            if (!created) win.Adopt(text, path);   // 新建的实例在 StartAsync 完成前 Adopt 会攒 pending
+
+            // ⚠️ 对齐上游 dv1.2.5（上游 ShowCore 无条件 Adopt）：新建实例也要接住传进来的 text / path ——
+            //    编辑器未就绪时 Adopt 会攒进 _pendingText/_pendingPath，OnEditorReady 再灌进去。
+            //    旧版写成「只有 !created 才 Adopt」，首次从工具页带内容打开时内容会被丢掉。
+            win.Adopt(text, path);
 
             AppLog.Step("markdown", "新版写作窗口已打开");
         }
@@ -162,10 +161,35 @@ public sealed partial class TypedownWindow : Window
         _pendingPath = path;
     }
 
+    /// <summary>
+    /// 等窗口真正显示出来（最长 10 秒兜底）。构造期就启动的 <see cref="StartAsync"/> 里要弹
+    /// 缺运行时对话框 —— ContentDialog.ShowAsync(owner) 在 owner 还没 Show 时会失败，所以先等一手。
+    /// </summary>
+    private async Task WaitForOpenedAsync()
+    {
+        if (IsVisible) return;
+
+        var tcs = new TaskCompletionSource<bool>();
+        void OnOpened(object? sender, EventArgs e) => tcs.TrySetResult(true);
+        Opened += OnOpened;
+        try
+        {
+            await Task.WhenAny(tcs.Task, Task.Delay(10000));
+        }
+        finally
+        {
+            Opened -= OnOpened;
+        }
+    }
+
     private async Task StartAsync()
     {
         try
         {
+            // 构造期就调到这里，此时窗口还没 Show —— 先让出并等窗口真正显示，
+            // 后面的缺运行时对话框才有可见的 owner 可弹（ContentDialog.ShowAsync(owner) 要求 owner 已显示）。
+            await WaitForOpenedAsync();
+
             var folder = Path.Combine(AppContext.BaseDirectory, "WebTools", "typedown");
             if (!File.Exists(Path.Combine(folder, "index.html")))
             {
@@ -176,6 +200,14 @@ public sealed partial class TypedownWindow : Window
             if (!WebViewRuntimeService.IsRuntimeInstalled())
             {
                 AppLog.Warn("markdown", "WebView2 运行时不可用，新版编辑器无法启动");
+                // 2026-12 对齐上游 dv1.2.5（C4）：不静默空白 —— 提示 + 退路（安装 / 旧写作页）。
+                ShowHostPlaceholder("新版编辑器需要 WebView2 运行时（Microsoft Edge 内核组件，免费）。\n" +
+                                    "可安装后重试，或改用旧写作页（无需运行时）。");
+                // 用户选「打开旧写作页」的话，这扇空窗口就没有留着的意思了，替他关掉。
+                if (await WebSheetHost.ShowWebView2MissingAsync(this))
+                {
+                    try { _allowClose = true; Close(); } catch { }
+                }
                 return;
             }
 
@@ -189,21 +221,33 @@ public sealed partial class TypedownWindow : Window
             if (hwnd == IntPtr.Zero)
             {
                 AppLog.Warn("markdown", "窗口句柄未就绪，新版编辑器未启动");
+                ShowHostPlaceholder("新版编辑器未能启动：窗口句柄未就绪。请改用旧写作页。");
                 return;
             }
 
+            // ⚠️ 拖放：这里**保持** WebView 默认的外部拖放（allowExternalDrop 默认 true）——
+            //    拖到编辑器区域时由 Typedown 前端自己处理（例如拖入图片插入正文），
+            //    与上游「网页里接到的是文件路径，宿主负责打开」的分工一致；
+            //    拖到窗口外壳（工具栏 / 状态栏 / 标题区）时事件落到根 Grid 的 Root_Drop，按整篇打开。
+            //    ⛔ 别在这里改成 false：那会把「往编辑器里拖图」也抢走，变成整篇替换。
             var host = await WebSheetHost.CreateAsync(hwnd, App.WebRuntime);
             if (host is null)
             {
+                // 运行时检测是通过的（上面那关过了），这里失败多半是宿主建不出来 ——
+                // 给一句可读的说明而不是空白，但不重复弹「缺运行时」对话框（那会误导）。
                 AppLog.Warn("markdown", "网页宿主创建失败，新版编辑器未启动");
+                ShowHostPlaceholder("新版编辑器未能启动：网页宿主创建失败。请改用旧写作页。");
                 return;
             }
             _web = host;
+            // 真编辑器起来了，撤掉缺运行时 / 起不来时放的占位说明。
+            try { Host.Child = null; } catch { }
 
             var core = host.Core;
             if (core is null)
             {
                 AppLog.Warn("markdown", "内核未就绪，新版编辑器未启动");
+                ShowHostPlaceholder("新版编辑器未能启动：网页内核未就绪。请改用旧写作页。");
                 return;
             }
 
@@ -254,6 +298,31 @@ document.addEventListener('keydown', function (e) {
         catch (Exception ex)
         {
             AppLog.Exception("markdown", ex, "初始化新版编辑器");
+        }
+    }
+
+    /// <summary>
+    /// 编辑器起不来时（缺运行时 / 宿主创建失败）在 Host 区域放一句说明，别留一片空白
+    /// （2026-12 对齐上游 dv1.2.5，报告 C4）。
+    /// </summary>
+    private void ShowHostPlaceholder(string message)
+    {
+        try
+        {
+            Host.Child = new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13.5,
+                Opacity = 0.75,
+                Margin = new Thickness(24, 24, 24, 24),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                Foreground = ThemeBrush.Get(Root, "TextFillColorSecondaryBrush"),
+            };
+        }
+        catch
+        {
+            // 占位画不出来也不影响主流程
         }
     }
 
@@ -349,7 +418,12 @@ document.addEventListener('keydown', function (e) {
 
     private async Task OpenPathAsync(string path)
     {
-        if (_bridge is null) return;
+        // 编辑器还没就绪：先记下路径，OnEditorReady 再走这里（别静默丢掉拖入/传入的文件）。
+        if (_bridge is null)
+        {
+            _pendingPath = path;
+            return;
+        }
 
         try
         {
@@ -361,6 +435,58 @@ document.addEventListener('keydown', function (e) {
         catch (Exception ex)
         {
             AppLog.Warn("markdown", "打开文件失败：" + ex.Message);
+        }
+    }
+
+    // ── 拖放打开（自上游 dv1.2.5 移植，上游 TypedownWindow.xaml.cs:109-111,652-668）──
+
+    /// <summary>拖入的文件是不是本工具认的文稿类型（与「打开」对话框同一口径）。</summary>
+    private static bool IsMarkdownPath(string path)
+    {
+        var ext = Path.GetExtension(path);
+        return ext.Equals(".md", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".markdown", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Root_DragOver(object? sender, DragEventArgs e)
+    {
+        var files = e.Data.GetFiles();
+        if (files is null) return;
+
+        foreach (var item in files)
+        {
+            if (item.TryGetLocalPath() is { } path && IsMarkdownPath(path))
+            {
+                e.DragEffects = DragDropEffects.Copy;
+                return;
+            }
+        }
+
+        e.DragEffects = DragDropEffects.None;
+    }
+
+    private async void Root_Drop(object? sender, DragEventArgs e)
+    {
+        try
+        {
+            var files = e.Data.GetFiles();
+            if (files is null) return;
+
+            foreach (var item in files)
+            {
+                var path = item.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path) || !IsMarkdownPath(path!)) continue;
+
+                await OpenPathAsync(path!);
+                return;
+            }
+
+            AppLog.Warn("markdown", "拖放的第一个文件不是 Markdown 文稿，已忽略");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("markdown", "拖放打开失败：" + ex.Message);
         }
     }
 
@@ -488,6 +614,33 @@ document.addEventListener('keydown', function (e) {
         catch (Exception ex)
         {
             AppLog.Warn("markdown", "导出文本失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 导出 PDF（本机为 HTML）。2026-12 对齐上游 dv1.2.5 Typedown 的「导出 PDF」入口
+    /// （上游 TypedownWindow.xaml.cs:430-470 走 WebView2 PrintToPdfAsync）。
+    /// ⚠️ Win7 平台差异：打印通路不可靠（运行时止于 109、打印到文件依赖系统打印栈）→
+    /// 与旧写作页 / 工作台同一降级：导出 HTML 并在状态栏写明，⛔ 不要静默失败。
+    /// </summary>
+    private async void ExportPdf_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_bridge is null) return;
+
+        try
+        {
+            var html = MarkdownExport.ToHtml(_bridge.Markdown, DocumentTitle);
+
+            var target = await PickSaveAsync("导出 PDF（本机为 HTML）", DocumentTitle, "HTML 网页", "html");
+            if (string.IsNullOrEmpty(target)) return;
+
+            await File.WriteAllTextAsync(target, html);
+
+            try { FileStatusText.Text = "已导出 HTML（PDF 需要打印内核，本机不可用）"; } catch { }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("markdown", "导出 PDF 失败：" + ex.Message);
         }
     }
 
@@ -674,6 +827,10 @@ document.addEventListener('keydown', function (e) {
         var expHtml = new MenuItem { Header = "导出 HTML" };
         expHtml.Click += (_, _) => ExportHtml_Click(sender, e);
         menu.Items.Add(expHtml);
+        // 与上游「导出 PDF」同位（本机降级为 HTML，提示见 ExportPdf_Click）。
+        var expPdf = new MenuItem { Header = "导出 PDF（本机为 HTML）" };
+        expPdf.Click += (_, _) => ExportPdf_Click(sender, e);
+        menu.Items.Add(expPdf);
         menu.Items.Add(new Avalonia.Controls.Separator());
         var openExt = new MenuItem { Header = "用默认程序打开" };
         openExt.Click += (_, _) => OpenExternal_Click(sender, e);

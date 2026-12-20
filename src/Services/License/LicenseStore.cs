@@ -211,14 +211,21 @@ internal static class LicenseStore
     {
         if (string.IsNullOrWhiteSpace(token)) return;
 
+        var trimmed = token.Trim();
+
         var record = new LicenseRecord
         {
-            Token = token.Trim(),
+            Token = trimmed,
             ExpiresAt = expiresAt,
             Device = DeviceFingerprint.Value,
             // 服务端自动续签时不带激活码，沿用上一次的后四位标识
             CodeHint = string.IsNullOrWhiteSpace(code) ? Current.CodeHint : Tail(code),
-            ActivatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+            // 同一个令牌再次下发（刷新、重连）时保留原来的激活时间；换了令牌（更换激活码）
+            // 才算一次新的激活。自上游 dv1.2.5 对齐（V35，2026-12-18）。
+            ActivatedAt = string.Equals(Current.Token, trimmed, StringComparison.Ordinal)
+                          && !string.IsNullOrWhiteSpace(Current.ActivatedAt)
+                ? Current.ActivatedAt
+                : DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
         };
 
         lock (Gate)

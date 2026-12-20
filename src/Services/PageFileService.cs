@@ -316,6 +316,9 @@ public static class PageFileService
             await File.WriteAllTextAsync(manifest,
                 JsonSerializer.Serialize(new PageFileTask(automatic, plans.ToList(), plansChanged, osVolumeLock), Json), ct);
 
+            // 签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）。
+            ElevationGuard.Sign(manifest);
+
             AppLog.Step("pagefile", Describe(automatic, plans, plansChanged, osVolumeLock));
 
             var exe = Environment.ProcessPath;
@@ -446,6 +449,14 @@ public static class PageFileService
         if (!IsOwnTempManifest(manifestPath))
         {
             AppLog.Warning("pagefile", $"提权清单被拒绝｜原因=清单不在临时目录内或文件名不符｜清单={manifestPath}");
+            return;
+        }
+
+        // 第二道闸：签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）。
+        // ⚠️ App.axaml.cs 的提权入口也各有一条同样的 Verify（由 lead 接线）；这里再验一次是纵深防御。
+        if (!ElevationGuard.Verify(manifestPath, out var sigReason))
+        {
+            AppLog.Warning("pagefile", $"提权清单被拒绝｜原因={sigReason}｜清单={manifestPath}");
             return;
         }
 

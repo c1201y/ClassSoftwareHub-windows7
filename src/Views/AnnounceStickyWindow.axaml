@@ -1,0 +1,79 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.AnnounceStickyWindow"
+        Title="喊话便签"
+        ShowInTaskbar="False" CanResize="True" Topmost="True"
+        WindowStartupLocation="Manual"
+        TransparencyLevelHint="None"
+        Background="#FF1E222B"
+        Width="360" Height="240">
+
+    <!--
+      喊话桌面便签（对齐上游 dv1.2.5-insider1.1 的表2-1「把老师喊话固定成桌面便签」）。
+
+      形态：无标题栏浮窗，顶部一条自绘工具条兼拖动区，右下角一个缩放把手。
+      默认落在右上角、置顶；拖到屏幕左右边缘会收成一条缝，鼠标碰一下就弹回来。
+      ⛔ 不套 Mica / 亚克力：便签要的是「贴在桌面上的一张纸」，透出后面的窗口反而看不清字。
+      ⛔ 不依赖 WinUI AppWindow / DWM 亚克力 —— 全部走 Avalonia 窗口属性 + 本地 Win32 封装。
+
+      ⚠️ 移植说明（WinUI → Avalonia）：
+        · 与上游一致：**保留系统边框、无标题栏** —— 这里不写 SystemDecorations="None"，
+          而是在 code-behind 用 SelfDrawnFrame（本地既有机制）吃掉非客户区：
+          顶部 38dip 当标题栏（交给系统拖动），四周 6dip 当缩放带（交给系统缩放）；
+          窗口仍是带 WS_THICKFRAME 的正常窗口，Win7 上边缘缩放 / 贴边吸附照常可用；
+        · 单例与换内容语义照上游：已钉着一张时 <c>Show</c> 只替换正文/署名/时间，不新开；
+        · 拖动 —— 本仓库 Win7 真机踩过「无边框窗自己做指针捕获会立刻 PointerCaptureLost」，
+          所以不照搬上游的 Pointer 抓取 + Move，主路径由框架报 HTCAPTION、系统模态移动循环处理；
+          DragBar_PointerPressed 里保留 BeginMoveDrag 兜底（框架挂载失败时）；
+        · 缩放 —— 右下角把手调用 Window.BeginResizeDrag（WindowEdge.SouthEast）作补充入口，
+          系统缩放带同样可用；
+        · 底色是深色半透明：根 Border 带 alpha（#E61E222B），窗口底色给同色实底兜底 ——
+          Win7 无 DWM 合成时逐像素透明可能拿不到，最少退化成深色实底，不影响可读性。
+    -->
+    <Border x:Name="Root" Background="#E61E222B" CornerRadius="0"
+            BorderBrush="#33FFFFFF" BorderThickness="1">
+        <Grid RowDefinitions="38,*">
+
+            <!-- 工具条：左「署名 + 时间」，右「置顶 / 关闭」；空白处为拖动区 -->
+            <Grid x:Name="DragBar" Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Background="Transparent"
+                  PointerPressed="DragBar_PointerPressed">
+                <TextBlock x:Name="MetaText" FontSize="11.5" VerticalAlignment="Center"
+                           Margin="12,0,6,0" TextTrimming="CharacterEllipsis"
+                           Foreground="#B3F2F4F7" />
+
+                <ToggleButton x:Name="PinButton" Grid.Column="1" MinWidth="0"
+                              Padding="9,3" FontSize="11.5" Content="置顶"
+                              Background="Transparent" BorderThickness="0"
+                              Foreground="#FFF2F4F7" Click="PinButton_Click"
+                              ToolTip.Tip="让便签始终显示在最前面" />
+
+                <Button x:Name="CloseButton" Grid.Column="2" MinWidth="0" Padding="8,4"
+                        Background="Transparent" BorderThickness="0"
+                        Click="CloseButton_Click" ToolTip.Tip="关闭便签">
+                    <fa:FontIcon Glyph="&#xE711;" FontSize="12" Foreground="#FFF2F4F7" />
+                </Button>
+            </Grid>
+
+            <!-- 正文：可选中复制（对应上游 IsTextSelectionEnabled="True"） -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <Border Padding="14,2,14,12">
+                    <SelectableTextBlock x:Name="BodyText" FontSize="16" LineHeight="26"
+                                         TextWrapping="Wrap" Foreground="#FFF7F8FA" />
+                </Border>
+            </ScrollViewer>
+
+            <!-- 右下角缩放把手（无边框版系统边不可拖，补一个显式把手） -->
+            <Border x:Name="ResizeGrip" Grid.Row="1" Width="18" Height="18"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Background="Transparent" Cursor="BottomRightCorner"
+                    ToolTip.Tip="拖动调整大小"
+                    PointerPressed="ResizeGrip_PointerPressed">
+                <TextBlock Text="◢" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                           Margin="0,0,3,1" Opacity="0.45" IsHitTestVisible="False"
+                           Foreground="#FFF2F4F7" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

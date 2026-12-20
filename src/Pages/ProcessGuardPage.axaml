@@ -8,109 +8,138 @@
     xmlns:views="using:ClassSoftwareHub.Desktop.Views">
 
     <!--
+      程序专杀页（自上游 dv1.2.5-insider1.1 对齐重做，2026-12-13 上游；WinUI → Avalonia）。
+
+      上游设计规约（Nick 2026-12-13 定，全应用通用）：
+        · 卡片里只放固定内容，操作 / 结果用**弹窗**；
+        · 分栏之间用一条**竖线**分隔，不各自套卡片底；
+      评审收敛：全页统一「设置行」区块语言（SettingsCard），不再上卡底、下无底的混搭；
+        竖线贯穿主从整列；说明文字用次级语义色而非压透明度（保证对比度）。
+
+      版式仍走母版：三列把内容钉在中间 960 宽。⚠️ 别用 Stretch + MaxWidth：
+        一旦触发上限整列会被右甩。主从整块吃满剩余高度（外层不套 ScrollViewer，
+        否则左下列表和右侧详情没法各自滚动）。
+
       ⚠️ 移植说明（WinUI → Avalonia/FluentAvalonia）：
         · 原版 Page 根元素上的 NavigationCacheMode="Disabled" —— Avalonia 侧由
           ShellPage 的 <fa:Frame CacheSize="0"/> 统一承担，这里不再单设。
         · ThemeResource → DynamicResource。
-        · TextBox.PlaceholderText → Watermark。
+        · TextBox.PlaceholderText → Watermark；ComboBox 的 Header → 上方单独 TextBlock。
         · ToggleSwitch.Toggled → IsCheckedChanged。
-        · ⛔ FluentAvalonia 2.4.1 没有导出 TimePicker 控件，时间点一律 TextBox 直填 HH:MM
-          （代码侧用 ProcessGuardConfig.IsValidTime 校验）。
-
-      版式与「白板专杀」「本机核实」同源：三列 Grid 把内容钉在中间 960 宽。
-      ⚠️ 别用 Stretch + MaxWidth：一旦触发上限 WinUI 会把整列右甩。
-
-      卡片语言（2026-10-02 二改，向设置页看齐）：圆角 4、卡片间距 4、内边距 16,12；
-      手写 Border 一律 Classes="cshCard"。
-      ⚠️ 移植说明：原版 CommunityToolkit SettingsCard → 本工程自建 views:SettingsCard。
+        · ListView → ListBox（SelectionChanged 同语义）。
+        · 原版 CommunityToolkit SettingsCard → 本工程自建 views:SettingsCard（FA 没有）。
+        · ⛔ FluentAvalonia 2.4.1 没有导出 TimePicker 控件，时间点编辑弹窗内用
+          时 / 分两个 ComboBox 直选（代码侧用 ProcessGuardConfig.IsValidTime 校验存储值）。
+        · Grid 的 RowSpacing / ColumnSpacing 是 WinUI 专属 → 用子元素 Margin 模拟。
     -->
-    <!-- ⚠️ 2026-10-02：ScrollViewer 提到最外层（滚动条贴窗口右缘），边距改 Padding、居中改内层 Grid -->
-    <ScrollViewer Padding="24,36,24,44" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid MaxWidth="960" HorizontalAlignment="Center">
-            <StackPanel Spacing="4">
+    <Grid Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="24" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="24" />
+        </Grid.ColumnDefinitions>
 
-                <!-- 标题 + 实验性标记 -->
-                <StackPanel Spacing="6" Margin="0,0,0,20">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="程序专杀" FontSize="28" FontWeight="Bold" />
-                        <controls:ExperimentalBadge FeatureId="procguard" />
-                    </StackPanel>
-                    <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                               Text="为指定的程序单独设定结束时间：到达时间点后，若该程序仍驻留于后台，则结束其进程。每条程序规则各自独立配置，互不影响。" />
+        <Grid Grid.Column="1" MaxWidth="960" Margin="24,36,24,44">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 页头 -->
+            <StackPanel Spacing="6" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="程序专杀" FontSize="28" FontWeight="Bold" />
+                    <controls:ExperimentalBadge FeatureId="procguard" />
                 </StackPanel>
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="到点后结束仍驻留后台的进程，每个程序独立配置。" />
+            </StackPanel>
 
-                <!-- 总开关：SettingsCard 原生控件（与设置页同一套），不再手叠 Border -->
-                <views:SettingsCard Header="自动执行">
+            <!-- 全局开关（设置行）+ 当前命中程序（设置行，固定内容 + 一个按钮，结果点开弹窗看） -->
+            <StackPanel Grid.Row="1" Spacing="4">
+                <views:SettingsCard Header="全局开关">
                     <views:SettingsCard.Description>
-                        <TextBlock x:Name="SwitchHint" FontSize="12" Opacity="0.6" TextWrapping="Wrap" Text="" />
+                        <TextBlock x:Name="SwitchHint" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="" />
                     </views:SettingsCard.Description>
                     <ToggleSwitch x:Name="EnableSwitch" OnContent="开" OffContent="关"
                                   MinWidth="0" IsCheckedChanged="EnableSwitch_Toggled" />
                 </views:SettingsCard>
 
-                <!-- 添加规则 -->
-                <Border Classes="cshCard">
-                    <StackPanel Spacing="10">
-                        <TextBlock Text="添加程序" FontSize="14" />
-                        <TextBlock FontSize="12" Opacity="0.6" TextWrapping="Wrap"
-                                   Text="填写进程名即可（例如 chrome、notepad）。可省略 .exe 后缀；不区分大小写。添加后在下方为该程序设定结束时间。" />
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBox x:Name="NameBox" MinWidth="260" Watermark="进程名" />
-                            <Button x:Name="AddRuleButton" Content="添加程序" Click="AddRule_Click"
-                                    VerticalAlignment="Center" />
-                        </StackPanel>
-                        <TextBlock x:Name="AddHint" FontSize="12" TextWrapping="Wrap" Opacity="0.75" Text="" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 规则列表 -->
-                <Border Classes="cshCard">
-                    <StackPanel Spacing="10">
-                        <TextBlock Text="已配置的程序" FontSize="14" />
-                        <StackPanel x:Name="RulesHost" Spacing="12" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 手动执行 -->
-                <Border Classes="cshCard">
-                    <StackPanel Spacing="10">
-                        <TextBlock Text="立即执行一次" FontSize="14" />
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Button x:Name="CheckButton" Content="仅检测" Click="Check_Click" />
-                            <Button x:Name="CleanButton" Content="立即结束" Click="Clean_Click" />
-                        </StackPanel>
-                        <TextBlock x:Name="ResultText" FontSize="12" TextWrapping="Wrap" Opacity="0.75" Text="" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 当前命中进程 -->
-                <Border Classes="cshCard">
-                    <StackPanel Spacing="8">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBlock Text="当前命中的进程" FontSize="14" VerticalAlignment="Center" />
-                            <Button x:Name="RefreshButton" Content="刷新" Click="Refresh_Click"
-                                    FontSize="12" Padding="10,4,10,4" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel x:Name="ProcHost" Spacing="4" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 页脚：说明判定依据与局限 -->
-                <Border Classes="cshCard">
-                    <StackPanel Spacing="7">
-                        <TextBlock Text="执行依据与限制" FontSize="12" FontWeight="Bold" Opacity="0.85" />
-                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                                   Text="· 匹配方式：按进程名逐字比较，忽略大小写，.exe 后缀可省略。「chrome」与「chrome.exe」视为同一个程序。" />
-                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                                   Text="· 判「是否正在使用」：仅检查该进程有无可见的顶层窗口。存在可见窗口即判定为正在使用，按规则设定跳过；无可见窗口的后台驻留进程才会被结束。" />
-                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                                   Text="· 生效条件：本程序需处于运行状态。本程序完全退出后，到达时间点也不会执行（执行依赖本程序自身的计时，未向系统注册计划任务）。" />
-                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                                   Text="· 结束失败的常见原因：目标进程的权限高于本程序（例如以管理员身份运行）。此时结果区会如实记录，不会标记为成功。" />
-                    </StackPanel>
-                </Border>
-
+                <views:SettingsCard Header="当前命中程序">
+                    <views:SettingsCard.Description>
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="查看此刻命中的进程；可仅检测或立即结束。" />
+                    </views:SettingsCard.Description>
+                    <Button x:Name="ShowHitsButton" Content="检测" Click="ShowHits_Click"
+                            Padding="16,5,16,5" />
+                </views:SettingsCard>
             </StackPanel>
+
+            <!--
+              主从：左列表 | 竖线（贯穿） | 右详情。
+              Margin 上 20 与上方两张设置卡拉开「分组」间隔（等价原版 RowSpacing 4 + Margin 20）。
+            -->
+            <Grid Grid.Row="2" Margin="0,20,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="3*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 左：程序列表 -->
+                <Grid Grid.Column="0" Margin="0,0,16,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 栏头固定 32 高：与右侧进程名标题同一重心，两边不在一条线上会显得一边浮着 -->
+                    <Grid MinHeight="32">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="程序列表" FontSize="14" VerticalAlignment="Center" />
+                        <Button x:Name="AddProgramButton" Grid.Column="1" Content="添加程序"
+                                Click="AddProgram_Click" FontSize="12" Padding="12,4,12,4"
+                                Theme="{StaticResource AccentButtonStyle}" />
+                    </Grid>
+
+                    <ListBox x:Name="ProgramsList" Grid.Row="1" Margin="0,8,0,0"
+                             SelectionMode="Single"
+                             Background="Transparent"
+                             SelectionChanged="ProgramsList_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Spacing="1">
+                                    <TextBlock Text="{Binding ProcessName}" FontSize="14" />
+                                    <TextBlock Text="{Binding TimeSummary}" FontSize="11.5"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+
+                <!-- 中间竖线：贯穿整列等高 -->
+                <Border Grid.Column="1" Width="1" VerticalAlignment="Stretch"
+                        Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                <!-- 右：选中程序的详情 -->
+                <Grid Grid.Column="2" Margin="16,0,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="DetailHost" Spacing="4" />
+                    </ScrollViewer>
+                    <TextBlock x:Name="DetailEmpty" Text="从左侧选择一个程序查看配置。"
+                               FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Grid>
         </Grid>
-    </ScrollViewer>
+    </Grid>
 </platform:PageBase>

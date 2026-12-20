@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -47,6 +48,7 @@ public sealed partial class AboutPage : PageBase
         RenderIdentity();
         RenderLicense();
         CollapseEchoCave();
+        LoadAppIcon();
     }
 
     // ══════════════════════════════════════════════════════════════════
@@ -71,19 +73,59 @@ public sealed partial class AboutPage : PageBase
         }
     }
 
+    /// <summary>自上游 1.2.5：应用信息卡用真实 App 图标（内嵌 AppIcon-512.png，单文件发布下也能取到）。</summary>
+    private void LoadAppIcon()
+    {
+        try
+        {
+            var path = Services.EmbeddedAssets.ExtractToCache("AppIcon-512.png", "about-icon.png");
+            if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+                // ⚠️ WinUI BitmapImage(new Uri(path)) { DecodePixelWidth = 64 } → Avalonia Bitmap（按 64 解码即可）。
+                AppIcon.Source = new Avalonia.Media.Imaging.Bitmap(path);
+        }
+        catch
+        {
+            // 图标取不到就退回空图（卡片仍显示文字）
+        }
+    }
+
     private void OpenRepo_Click(object? sender, RoutedEventArgs e)
         => OpenUrl($"https://github.com/{ShellConfig.UpdateRepoOwner}/{ShellConfig.UpdateRepoName}");
-
-    private void OpenSite_Click(object? sender, RoutedEventArgs e)
-        => OpenUrl(ShellConfig.SiteUrl);
 
     private void OpenSponsor_Click(object? sender, RoutedEventArgs e)
         => OpenUrl("https://ifdian.net/a/TinyNickCSHub");
 
+    /// <summary>作者主页 / 加入群聊（自上游 1.2.5 移植）：与首页快捷入口同源（QuickLinks 内容包可覆盖）。</summary>
+    private static string UrlOf(string name)
+    {
+        try
+        {
+            return QuickLinks.Build(App.Content.Ui).FirstOrDefault(l => l.Name == name)?.Url ?? "";
+        }
+        catch { return ""; }
+    }
+
+    private void OpenAuthor_Click(object? sender, RoutedEventArgs e) => OpenUrl(UrlOf("作者主页"));
+
+    private void OpenGroup_Click(object? sender, RoutedEventArgs e) => OpenUrl(UrlOf("加入Q群"));
+
+    /// <summary>版权卡内「开源许可」：打开仓库里的 LICENSE.txt。</summary>
+    private void OpenLicenseText_Click(object? sender, RoutedEventArgs e)
+        => OpenUrl($"https://github.com/{ShellConfig.UpdateRepoOwner}/{ShellConfig.UpdateRepoName}/blob/main/LICENSE.txt");
+
+    /// <summary>版权卡内「隐私政策」：与「条款与声明」里同一份条款页。</summary>
+    private void OpenPrivacy_Click(object? sender, RoutedEventArgs e)
+    {
+        try { Shell()?.NavigateToLegal("privacy"); }
+        catch (Exception ex) { AppLog.Catch("about", "打开法律条款｜键=privacy", ex, LogLevel.Debug); }
+    }
+
     // 官网与文档站（2026-12-06 自上游 dv1.2.3-insider1.5 移植）。固定地址，不走 QuickLinks ——
     // 上游理由：那五颗是快捷入口，多塞两项会挤成一排；本地同理，链接卡只放最常用的几颗。
+    // 2026-12-19 理顺：原来的「文档站点」（ShellConfig.SiteUrl）与「官网」指向相近又重名，
+    // 现只留「官网」= 正式站点（ShellConfig.SiteUrl）、「文档站」= docs.classsoftwarehub.cn。
     private void OpenOfficialSite_Click(object? sender, RoutedEventArgs e)
-        => OpenUrl("https://tiny-nick.github.io/ClassSoftwareHub-OfficialWebsite-Preview/#/");
+        => OpenUrl(ShellConfig.SiteUrl);
 
     private void OpenDocsSite_Click(object? sender, RoutedEventArgs e)
         => OpenUrl("https://docs.classsoftwarehub.cn/");
@@ -155,14 +197,16 @@ public sealed partial class AboutPage : PageBase
     {
         try
         {
-            // ⛔ 与设置页同一套规则：官方发布版与已激活版本都只展示状态，
-            //    不摆一个点了只会重念状态的按钮（上游 dv1.2.0-insider1.11）。
+            // 自上游 1.2.5：已激活后也给出「更换激活码」入口（不再把按钮藏掉）——
+            // 用户换设备 / 换码时找不到入口。官方包本来就不用激活，仍不摆按钮。
             // ⚠️ 授权状态按上游 dv1.2.4 的语义分四态显示（B4）：原来只看「有没有能用的令牌」，
             //    于是**过期之后**仍显示「已激活的样子」，用户既看不到到期、也找不到续期入口。
             //    本地特色保留：已激活仍显示**激活时间**而不是有效期（ActivatedAtText 的产品决策）。
             var official = BuildIdentity.IsOfficial;
             var state = Services.License.LicenseStore.State;
-            LicenseInputButton.IsVisible = !(official || state.Kind == Services.License.LicenseStateKind.Active);
+            LicenseInputButton.Content = state.Kind == Services.License.LicenseStateKind.Active
+                ? "更换激活码" : "输入激活码";
+            LicenseInputButton.IsVisible = !official;
 
             if (official && state.Kind is Services.License.LicenseStateKind.None
                                              or Services.License.LicenseStateKind.Active)
@@ -216,7 +260,22 @@ public sealed partial class AboutPage : PageBase
         }
     }
 
-    private void OpenActivation_Click(object? sender, RoutedEventArgs e) => Navigate("settings");
+    /// <summary>自上游 1.2.5：直接弹激活对话框（已激活 = 更换激活码），关闭后重读状态。</summary>
+    private async void OpenActivation_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            // 用户主动点进来 → 解除「本次运行不再提示」的标记
+            Services.License.LicenseGate.ClearDismissed();
+
+            if (await Services.License.ActivationDialog.ShowAsync())
+                RenderLicense();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("about", "打开激活对话框", ex, LogLevel.Debug);
+        }
+    }
 
     // ══════════════════════════════════════════════════════════════════
     //  回声洞（自设置页整块搬来，交互不变）
@@ -349,6 +408,9 @@ public sealed partial class AboutPage : PageBase
 
     private static void OpenUrl(string url)
     {
+        // 取不到地址（内容包缺项 / 被删）就不开浏览器，免得弹一个空地址的失败。
+        if (string.IsNullOrWhiteSpace(url)) return;
+
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

@@ -55,16 +55,23 @@ public sealed class SearchHit
     /// <summary>字形（工具与页面用；软件没有字形，界面改用首字色块）。</summary>
     public string IconGlyph => Kind == SearchHitKind.App ? "" : Glyph;
 
-    /// <summary>首字（软件用 —— 搜索结果不等远程图标加载，与站点同）。</summary>
+    /// <summary>首字（软件用 —— 没有缓存图标时才显示）。</summary>
     public string IconLetter => Kind == SearchHitKind.App ? FirstLetter(Title) : "";
+
+    /// <summary>本机已缓存的应用图标；没有缓存时模板回退到首字母（自上游 1.2.5 移植）。</summary>
+    public Avalonia.Media.IImage? AppIcon { get; init; }
+
+    /// <summary>有真图标才显示图标（Avalonia 用 bool 绑 IsVisible）。</summary>
+    public bool AppIconVisible => AppIcon is not null;
+
+    /// <summary>只有「软件 + 没有缓存图标」才显示首字母，否则会和真图标叠在一起。</summary>
+    public bool LetterVisible => Kind == SearchHitKind.App && AppIcon is null;
 
     /// <summary>
     /// WinUI → Avalonia（自上游 1.2.0 移植）：WinUI 的 <c>Visibility</c> 枚举
     /// 在 Avalonia 里对应布尔 <c>IsVisible</c>（模板里绑 <c>IsVisible</c>），属性名照搬语义改写。
     /// </summary>
     public bool GlyphVisible => Kind != SearchHitKind.App;
-
-    public bool LetterVisible => Kind == SearchHitKind.App;
 
     public bool SubtitleVisible => Subtitle.Length > 0;
 
@@ -122,7 +129,7 @@ public static class SearchIndex
     {
         SearchHitKind.App => "软件",
         SearchHitKind.Tool => "内置工具",
-        SearchHitKind.Doc => "文档库",
+        SearchHitKind.Doc => "电教指南库",
         _ => "页面",
     };
 
@@ -149,14 +156,21 @@ public static class SearchIndex
         return byName.Concat(byIntro).Take(limit).ToList();
     }
 
-    private static SearchHit AppHit(SoftwareApp app, bool byName) => new()
+    private static SearchHit AppHit(SoftwareApp app, bool byName)
     {
-        Kind = SearchHitKind.App,
-        Key = app.Id,
-        Title = app.Name,
-        Subtitle = Clip(app.Tagline.Length > 0 ? app.Tagline : app.Description),
-        MatchedName = byName,
-    };
+        // 图标只取本机已缓存的那份（列表是同步构建的，不在这里发起下载）。
+        ClassSoftwareHub.Desktop.Services.AppIconCache.TryGet(app.Icon, out var icon, out _);
+
+        return new SearchHit
+        {
+            Kind = SearchHitKind.App,
+            Key = app.Id,
+            Title = app.Name,
+            Subtitle = Clip(app.Tagline.Length > 0 ? app.Tagline : app.Description),
+            MatchedName = byName,
+            AppIcon = icon,
+        };
+    }
 
     // ── ② 内置工具 ────────────────────────────────────────────────
 
@@ -285,8 +299,8 @@ public static class SearchIndex
                 Keywords = "sidebar 侧边栏 收起 布局 浮窗 贴边" },
         new() { Tag = "announce", Title = "教室喊话", Desc = "接收远程喊话，也可向已配对的电脑发送", Glyph = "\uE720", TopLevel = true,
                 Keywords = "announce 喊话 教室喊话 通知 广播 消息 配对码 全屏 朗读" },
-        new() { Tag = "experimental", Title = "实验性功能", Desc = "还在验证中的小功能", Glyph = "\uEA80", TopLevel = true,
-                Keywords = "experimental 实验 实验性 尝鲜 测试" },
+        // 「实验性功能」条目随分组一起撤下（上游 1.2.5）：唯一一项「程序专杀」已转正，分组已隐藏。
+        // 以后 ExperimentalFeatureCatalog 非空时，记得把这条加回来。
         new() { Tag = "downloads", Title = "任务进行", Desc = "查看下载与应用更新的进度", Glyph = "\uE896", TopLevel = true,
                 Keywords = "downloads 任务 下载 进度 更新 安装" },
         new() { Tag = "submit", Title = "提交软件", Desc = "推荐软件 / 反馈收录", Glyph = "\uE898", TopLevel = true,
@@ -297,21 +311,20 @@ public static class SearchIndex
                 Keywords = "changelog 更新日志 版本 更新内容 新功能" },
         new() { Tag = "settings", Title = "设置", Desc = "主题、材质、侧边栏、关于", Glyph = "\uE713", TopLevel = true,
                 Keywords = "settings 设置 主题 外观 深色 浅色 材质 关于 更新" },
+        // 关于（自上游 1.2.5 对齐）：本地导航栏底部本来就有这一项，搜索之前没登记。
+        new() { Tag = "about", Title = "关于", Desc = "版本、反馈与更新日志、回声洞、授权、条款", Glyph = "\uE946", TopLevel = true,
+                Keywords = "about 关于 版本 版权 许可 license 授权 激活 激活码 条款 隐私政策 用户协议 免责声明 回声洞 反馈 更新日志 作者" },
 
-        new() { Tag = "machinecheck", Title = "本机核实", Desc = "拿本机已装软件跟清单对一遍", Glyph = "\uE7F4",
-                Keywords = "machinecheck 本机 核实 检测 装机 检查 已装" },
         new() { Tag = "easiguard", Title = "白板专杀", Desc = "结束希沃白板5 的残留进程", Glyph = "\uEA99",
                 Keywords = "easiguard 白板 专杀 希沃 easinote 进程 后台" },
-        new() { Tag = "procguard", Title = "程序专杀", Desc = "按时间点结束指定程序", Glyph = "\uE7E8",
-                Keywords = "procguard 程序 专杀 进程 结束 定时" },
-        new() { Tag = "uninstall", Title = "应用卸载", Desc = "卸载已安装的应用并清理残留", Glyph = "\uE74D",
-                Keywords = "uninstaller 卸载 删除 移除 残留 uninstall 清理" },
+        // 程序专杀（上游 1.2.5 转正）：描述与图标随 ToolCatalog 的 procguard 条目（E711）。
+        new() { Tag = "procguard", Title = "程序专杀", Desc = "按时间点结束指定程序的后台进程", Glyph = "\uE711",
+                Keywords = "procguard 程序 专杀 进程 结束 定时 后台" },
         new() { Tag = "appdata", Title = "AppData 管理", Desc = "查看并清理 AppData 中的缓存目录", Glyph = "\uE8B7",
                 Keywords = "appdata 缓存 清理 数据 文件夹 cache" },
-        new() { Tag = "startup", Title = "开机启动项", Desc = "管理开机时自动启动的程序", Glyph = "\uE945",
-                Keywords = "startup 开机 启动项 自启 自启动 开机启动 autostart run 关掉" },
         new() { Tag = "repair", Title = "系统修复", Desc = "修复系统文件、组件存储与网络", Glyph = "\uE7EF",
                 Keywords = "repair 系统修复 修复 sfc dism chkdsk 网络重置 组件存储 磁盘 scannow" },
+        // 本机核实 / 应用卸载 / 开机启动项 按上游从搜索入口撤下（路由 case 保留，深链仍可进）。
 
         // 补齐导航栏可直达、但此前未登记全局搜索的页面。TopLevel 保持 false：
         // 空关键词时只显示原有快捷入口，不把搜索框的默认列表撑长。
@@ -345,6 +358,8 @@ new() { Tag = "autoshutdown", Title = "定时关机", Desc = "设定时间自动
                 Keywords = "feedback-form 提交反馈 反馈表单 报告问题 建议" },
         new() { Tag = "tools-classroom", Title = "教学工具", Desc = "课堂用的计时、抽号、时钟等工具", Glyph = "\uEA80",
                 Keywords = "tools-classroom 教学工具 课堂 计时 抽号 点名 时钟" },
+        new() { Tag = "tools-utility", Title = "实用工具", Desc = "二维码、Markdown 与图片取色等工具", Glyph = "\uE8B7",
+                Keywords = "tools-utility 实用工具 二维码 markdown 图片取色 取色 配色" },
         new() { Tag = "tools-system", Title = "系统工具", Desc = "磁盘、编码、取色等实用工具", Glyph = "\uEA80",
                 Keywords = "tools-system 系统工具 实用工具 磁盘 编码 取色 哈希" },
     };

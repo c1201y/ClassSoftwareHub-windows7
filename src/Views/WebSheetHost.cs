@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using ClassSoftwareHub.Desktop.Platform;
 using ClassSoftwareHub.Desktop.Services;
 using Microsoft.Web.WebView2.Core;
@@ -82,7 +84,13 @@ internal sealed class WebSheetHost : IDisposable
     /// 建宿主并把 WebView 环境接上。失败（没有运行时 / 建窗失败 / 初始化异常）返回 <c>null</c>。
     /// ⚠️ 必须在 UI 线程调用。
     /// </summary>
-    public static async Task<WebSheetHost?> CreateAsync(IntPtr parentHwnd, WebViewRuntimeService runtime)
+    /// <param name="allowExternalDrop">
+    /// 网页是否接受外部拖放（默认 true，照 WebView2 自身默认值）。
+    /// Markdown 工作台预览传 false：网页层不再吞掉拖入的文件，事件才能落到窗口根 Grid 的
+    /// DragDrop 处理上（自上游 dv1.2.5 拖放打开，本机 WebView 是独立 HWND，不关它拖不进整窗）。
+    /// </param>
+    public static async Task<WebSheetHost?> CreateAsync(IntPtr parentHwnd, WebViewRuntimeService runtime,
+        bool allowExternalDrop = true)
     {
         if (parentHwnd == IntPtr.Zero) return null;
 
@@ -101,6 +109,11 @@ internal sealed class WebSheetHost : IDisposable
             controller.DefaultBackgroundColor = Color.Transparent;
             controller.BoundsMode = CoreWebView2BoundsMode.UseRawPixels;
             controller.IsVisible = false;
+
+            // ⚠️ 这个属性是 SDK 1.0.1587.40（配 Win7 的 109 运行时）就有的，不是新 API；
+            //    调用失败不影响基本显示，所以单独 try。
+            try { controller.AllowExternalDrop = allowExternalDrop; } catch { }
+
             host.Wire(controller.CoreWebView2);
             return host;
         }
@@ -355,6 +368,63 @@ internal sealed class WebSheetHost : IDisposable
             if (Core is { } core) await core.ExecuteScriptAsync(script);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// 缺 WebView2 运行时时给 Markdown 工作台 / Typedown 用的统一提示
+    /// （2026-12 对齐上游 dv1.2.5 「不静默空白」的口径；文案与 MainWindow.ShowRuntimeMissingDialogAsync 同源）：
+    /// 主按钮去下载运行时，次按钮改用旧写作页（TextBox 自研实现，不需要运行时），取消不动。
+    /// ⚠️ 只在窗口线程调用；弹窗失败只记日志，不再往外抛。
+    /// 返回 true 表示用户选择了「打开旧写作页」（旧写作窗已经打开）—— Typedown 这类整窗都起不来的
+    /// 调用方可以借此关掉自己那个空窗口；工作台只在预览不可用时提示，编辑面还在，应忽略返回值。
+    /// </summary>
+    public static async Task<bool> ShowWebView2MissingAsync(Window owner)
+    {
+        try
+        {
+            var dialog = new FluentAvalonia.UI.Controls.ContentDialog
+            {
+                Title = "缺少 WebView2 运行时",
+                Content = new TextBlock
+                {
+                    Text = "此功能需要系统安装 WebView2 运行时（Microsoft Edge 内核组件，免费）。\n\n" +
+                           "可立即安装后重试，或改用旧写作页（无需运行时，阅读与导出照常可用）。",
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "安装 WebView2",
+                SecondaryButtonText = "打开旧写作页",
+                CloseButtonText = "取消",
+                DefaultButton = FluentAvalonia.UI.Controls.ContentDialogButton.Primary,
+            };
+
+            switch (await dialog.ShowAsync(owner))
+            {
+                case FluentAvalonia.UI.Controls.ContentDialogResult.Primary:
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(ClassSoftwareHub.Desktop.Core.ShellConfig.WebView2DownloadUrl)
+                        {
+                            UseShellExecute = true,
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        ClassSoftwareHub.Desktop.Core.AppLog.Warn("markdown", "打开 WebView2 下载页失败：" + ex.Message);
+                    }
+                    break;
+
+                case FluentAvalonia.UI.Controls.ContentDialogResult.Secondary:
+                    // 旧写作窗（MarkdownWindow）走 MarkdownToolPage，不依赖 WebView2。
+                    MarkdownWindow.Show();
+                    return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            ClassSoftwareHub.Desktop.Core.AppLog.Exception("markdown", ex, "提示 WebView2 运行时缺失");
+        }
+
+        return false;
     }
 
     public void Dispose()

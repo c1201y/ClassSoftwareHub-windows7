@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,8 +56,17 @@ public static class DocReading
 
                 case DocListBlock list:
                     foreach (var item in list.Items)
-                        text.Append(' ', item.Level * 2).Append(item.Marker).Append(' ')
-                            .AppendLine(Plain(item.Runs));
+                    {
+                        text.Append(' ', item.Level * 2);
+
+                        // 任务列表的 Marker 是空的（界面上画勾选框），转文字时要还原成 - [ ] / - [x]
+                        if (item.Checked is bool done)
+                            text.Append(done ? "- [x] " : "- [ ] ");
+                        else
+                            text.Append(item.Marker).Append(' ');
+
+                        text.AppendLine(Plain(item.Runs));
+                    }
                     text.AppendLine();
                     break;
 
@@ -97,6 +105,19 @@ public static class DocReading
         return text.ToString().Trim();
     }
 
-    private static string Plain(IReadOnlyList<DocRun> runs) =>
-        string.Concat(runs.Select(run => run.Text));
+    /// <summary>
+    /// 行内文字。删除线回写成 <c>~~…~~</c>（模型读 Markdown 时才看得出"这段被划掉了"）。
+    /// </summary>
+    private static string Plain(IReadOnlyList<DocRun> runs)
+    {
+        var text = new StringBuilder();
+        foreach (var run in runs)
+        {
+            if (run.Strike && run.Text.Length > 0)
+                text.Append("~~").Append(run.Text).Append("~~");
+            else
+                text.Append(run.Text);
+        }
+        return text.ToString();
+    }
 }

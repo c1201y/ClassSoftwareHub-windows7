@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -21,7 +22,14 @@ namespace ClassSoftwareHub.Desktop.Core;
 /// dv1.2.3-insider1.1 移植，Markdown 写作工具要能预览插图）。行内出现的图片仍走普通行内规则。
 /// </para>
 /// <para>
-/// 仍然**不支持**代码块与链接：这两样在 AI 回答里出现频率低，按纯文本显示信息也不会丢。
+/// 2026-12 对齐上游 dv1.2.5（C11）：补上围栏代码块（``` / ~~~，带语言标签）、引用块与链接
+/// （http/https 显示为蓝色下划线，点击交给系统浏览器打开）；行内代码沿用原有实现。
+/// 相对路径的图片可按 <c>baseDirectory</c> 解析 —— 传了它，<c>![](img/a.png)</c>
+/// 与 <c>&lt;img src="a.png"&gt;</c> 都从文档所在目录找；写作页与沉浸窗走同一套。
+/// </para>
+/// <para>
+/// ⛔ 链接只放行 http / https 两种协议：其余地址（javascript: / file: / 自定义协议）只画成
+/// 带下划线的文本，不创建可点击控件 —— 正文里可能混着外部粘贴来的链接，不能让一个点击拉起本机程序。
 /// </para>
 /// <para>
 /// 移植说明：WinUI 的 <c>RichTextBlock + Paragraph</c> 在 Avalonia 没有对应物
@@ -38,14 +46,20 @@ public static class MarkdownText
 {
     /// <summary>把 <paramref name="markdown"/> 渲染成控件填进 <paramref name="target"/>，会清空原有内容。</summary>
     /// <param name="foreground">正文颜色。Panel 没有 Foreground 可继承，必须显式往下传。</param>
+    /// <param name="baseDirectory">
+    /// 文档所在目录（可为 null）。传了它，相对路径的独占图片按它补全（照上游 MarkdownView 的语义）；
+    /// 不传则退回当前工作目录 —— 与旧实现一致，只是补全口径统一放到这里，写作页与沉浸窗行为一致。
+    /// </param>
     public static void Apply(Panel target, string markdown, Brush? foreground = null,
-        double fontSize = 14, double lineHeight = 24)
+        double fontSize = 14, double lineHeight = 24, string? baseDirectory = null)
     {
         target.Children.Clear();
 
         if (string.IsNullOrEmpty(markdown)) return;
 
-        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        // ⚠️ 与 MarkdownExport / 上游 MarkdownView 同口径：\r\n 与单独的 \r 都归一成 \n
+        //    （WinUI 的 TextBox 交纯 \r；Avalonia TextBox 交 \n，两种来源都要接得住）。
+        var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         var paragraph = new List<string>();
 
         void FlushParagraph()
@@ -64,6 +78,60 @@ public static class MarkdownText
             if (trimmed.Length == 0)
             {
                 FlushParagraph();
+                continue;
+            }
+
+            // 围栏代码块：``` 或 ~~~ 开头，收尾是同一种符号的围栏行（自上游 dv1.2.5 MarkdownText 移植）。
+            // 语言标签 ```csharp 保留下来，作为代码块上方的小字标出；代码本体等宽、不折行、横向滚动。
+            // ⚠️ 必须排在标题判定之前：``` 行也可能被当成正文，但以 # 开头时标题优先并无冲突，
+            //    顺序按上游摆在最前，便于一眼确认。
+            if (TryFenceStart(trimmed, out var fenceChar, out var fenceLength, out var fenceLanguage))
+            {
+                FlushParagraph();
+
+                var code = new List<string>();
+                i++;
+                while (i < lines.Length && !IsFenceEnd(lines[i], fenceChar, fenceLength))
+                {
+                    code.Add(lines[i]);
+                    i++;
+                }
+
+                // i 停在收尾围栏（或文末），for 的 i++ 正好跳过它。
+                target.Children.Add(BuildCodeBlock(string.Join("\n", code), fenceLanguage, fontSize));
+                continue;
+            }
+
+            // 引用块：连续的 > 开头的行合成一块（自上游 dv1.2.5 移植）。剥掉一层 > 后递归渲染，
+            // 这样引用里的列表、代码、链接都照常生效，而不是只剩纯文字。
+            if (trimmed.StartsWith(">", StringComparison.Ordinal))
+            {
+                FlushParagraph();
+
+                var quoteLines = new List<string>();
+                while (i < lines.Length && lines[i].TrimStart().StartsWith(">", StringComparison.Ordinal))
+                {
+                    var body = lines[i].TrimStart()[1..];
+                    if (body.StartsWith(" ", StringComparison.Ordinal)) body = body[1..];
+                    quoteLines.Add(body);
+                    i++;
+                }
+
+                i--;
+                target.Children.Add(BuildQuote(string.Join("\n", quoteLines), fontSize, lineHeight, baseDirectory));
+                continue;
+            }
+
+            // 分割线：--- / *** / ___ 独占一行（导出与上游都有这一口径；此前本地渲染会漏成正文）。
+            if (trimmed is "---" or "***" or "___")
+            {
+                FlushParagraph();
+                target.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = Services.ThemeBrush.Get(null, "DividerStrokeColorDefaultBrush"),
+                    Margin = new Thickness(0, 10, 0, 10),
+                });
                 continue;
             }
 
@@ -139,7 +207,7 @@ public static class MarkdownText
                 && TryImage(trimmed, out var imageAlt, out var imageSource))
             {
                 FlushParagraph();
-                target.Children.Add(BuildImage(imageAlt, imageSource, foreground, fontSize));
+                target.Children.Add(BuildImage(imageAlt, imageSource, foreground, fontSize, baseDirectory));
                 continue;
             }
 
@@ -191,15 +259,20 @@ public static class MarkdownText
     /// 造一个图片块。地址解析不了（拼错、本地文件被移走）就退回说明文字，
     /// 不让整页渲染失败 —— 文档库教程里插图失效不该把正文一起带走。
     /// </summary>
-    private static Control BuildImage(string alt, string source, Brush? foreground, double fontSize)
+    private static Control BuildImage(string alt, string source, Brush? foreground, double fontSize,
+        string? baseDirectory = null)
     {
         try
         {
             // 远程地址与 file:// 直接给 Uri；其余当本地路径处理（兼容相对路径）。
+            // 相对路径优先按文档目录补全（照上游 MarkdownView 的 baseDirectory 语义）；
+            // 没给目录时退回当前工作目录 —— 与旧实现一致。
             var uri = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 || source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
                 ? new Uri(source)
-                : new Uri(System.IO.Path.GetFullPath(source));
+                : new Uri(System.IO.Path.IsPathRooted(source) || string.IsNullOrEmpty(baseDirectory)
+                    ? System.IO.Path.GetFullPath(source)
+                    : System.IO.Path.GetFullPath(source, baseDirectory));
 
             var image = new Image
             {
@@ -228,6 +301,120 @@ public static class MarkdownText
                 Margin = new Thickness(0, 4, 0, 8),
             };
         }
+    }
+
+    /// <summary>
+    /// 识别围栏代码块的开始行：三个及以上连续的 <c>`</c> 或 <c>~</c>，后面可跟语言标签（如 <c>```csharp</c>）。
+    /// 返回 true 时 <paramref name="fenceChar"/> 是围栏符号、<paramref name="length"/> 是反引号/波浪号个数、
+    /// <paramref name="language"/> 是语言标签（没有则为空串）。收尾围栏必须与开头同符号且长度不短于开头。
+    /// </summary>
+    private static bool TryFenceStart(string trimmed, out char fenceChar, out int length, out string language)
+    {
+        fenceChar = '\0';
+        length = 0;
+        language = "";
+
+        if (trimmed.Length < 3) return false;
+        if (trimmed[0] is not ('`' or '~')) return false;
+
+        fenceChar = trimmed[0];
+        while (length < trimmed.Length && trimmed[length] == fenceChar) length++;
+        if (length < 3) return false;
+
+        language = trimmed[length..].Trim();
+        return true;
+    }
+
+    /// <summary>这一行是否是收尾围栏（同符号、个数不短于开头、后面只剩空白）。</summary>
+    private static bool IsFenceEnd(string raw, char fenceChar, int length)
+    {
+        var trimmed = raw.TrimStart();
+        var count = 0;
+        while (count < trimmed.Length && trimmed[count] == fenceChar) count++;
+        if (count < length) return false;
+
+        for (var i = count; i < trimmed.Length; i++)
+            if (!char.IsWhiteSpace(trimmed[i])) return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// 造一个代码块（自上游 dv1.2.5 MarkdownText 移植）：等宽字体 + 卡片底 + 横向滚动，长行不折行。
+    /// 有语言标签就在上方用小字标出，方便阅读（标签本身不参与语法高亮 —— 本地不做着色）。
+    /// </summary>
+    private static Control BuildCodeBlock(string code, string language, double fontSize)
+    {
+        var panel = new StackPanel();
+
+        if (language.Length > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = language,
+                FontSize = Math.Max(11, fontSize - 2),
+                Opacity = 0.6,
+                Margin = new Thickness(0, 0, 0, 4),
+                TextWrapping = TextWrapping.NoWrap,
+            });
+        }
+
+        // 等宽：Win7 自带 Consolas，没有就落到 Courier New / 默认等宽（与行内代码同一口径）。
+        var body = new TextBlock
+        {
+            Text = code,
+            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+            FontSize = Math.Max(11, fontSize - 1),
+            LineHeight = Math.Round(Math.Max(11, fontSize - 1) * 1.55),
+            TextWrapping = TextWrapping.NoWrap,
+        };
+
+        panel.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = body,
+        });
+
+        return new Border
+        {
+            Background = Services.ThemeBrush.Get(null, "CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = Services.ThemeBrush.Get(null, "CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(0.5),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 6, 0, 10),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Child = panel,
+        };
+    }
+
+    /// <summary>
+    /// 造一个引用块（自上游 dv1.2.5 移植）：左侧强调色竖线 + 次要色文字。
+    /// 内部递归走同一套块级渲染，所以引用里的列表 / 代码 / 链接照常生效。
+    /// </summary>
+    private static Control BuildQuote(string quote, double fontSize, double lineHeight,
+        string? baseDirectory)
+    {
+        // 引用块文字用次要色（照上游 MarkdownText.BuildQuote；该颜色在浅/深色下都取自同一张表）。
+        var secondary = Services.ThemeBrush.Get(null, "TextFillColorSecondaryBrush");
+
+        var inner = new StackPanel();
+        Apply(inner, quote, secondary, fontSize, lineHeight, baseDirectory);
+
+        // 段落的底边距会算进高度，竖线跟着往下多伸一截，看起来像没和文字对齐 —— 去掉末块的底边距。
+        if (inner.Children.Count > 0 && inner.Children[inner.Children.Count - 1] is Control last)
+            last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
+
+        return new Border
+        {
+            BorderBrush = Services.ThemeBrush.Get(null, "AccentFillColorDefaultBrush"),
+            BorderThickness = new Thickness(3, 0, 0, 0),
+            Padding = new Thickness(12, 2, 0, 2),
+            Margin = new Thickness(0, 4, 0, 10),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Child = inner,
+        };
     }
 
     /// <summary>
@@ -332,7 +519,7 @@ public static class MarkdownText
 
         if (foreground is not null) block.Foreground = foreground;
 
-        AppendInline(block.Inlines!, text);
+        AppendInline(block.Inlines!, text, size);
         return block;
     }
 
@@ -510,10 +697,10 @@ public static class MarkdownText
     }
 
     /// <summary>
-    /// 行内解析：只认 <c>**粗体**</c> 和 <c>`代码`</c>。
+    /// 行内解析：删除线 <c>~~…~~</c>、粗体 <c>**…**</c>、行内代码 <c>`…`</c>、链接 <c>[文字](地址)</c>。
     /// 用最简单的分隔符切分 —— 成对的星号交替出现即为粗体区间。
     /// </summary>
-    private static void AppendInline(InlineCollection inlines, string text)
+    private static void AppendInline(InlineCollection inlines, string text, double fontSize = 14)
     {
         if (text.Length == 0) return;
 
@@ -524,12 +711,12 @@ public static class MarkdownText
             if (parts[i].Length == 0) continue;
 
             var strike = i % 2 == 1;
-            AppendBold(inlines, parts[i], strike);
+            AppendBold(inlines, parts[i], strike, fontSize);
         }
     }
 
     /// <summary>再切一层粗体 **…**，带着删除线标记往下传。</summary>
-    private static void AppendBold(InlineCollection inlines, string text, bool strike)
+    private static void AppendBold(InlineCollection inlines, string text, bool strike, double fontSize = 14)
     {
         var bold = text.Split("**");
         for (var i = 0; i < bold.Length; i++)
@@ -537,26 +724,108 @@ public static class MarkdownText
             if (bold[i].Length == 0) continue;
 
             var isBold = i % 2 == 1;
-            AppendCode(inlines, bold[i], isBold, strike);
+            AppendCode(inlines, bold[i], isBold, strike, fontSize);
         }
     }
 
-    /// <summary>段内再切一层反引号，代码片段用等宽字体。</summary>
-    private static void AppendCode(InlineCollection inlines, string text, bool isBold, bool isStrike)
+    /// <summary>段内再切一层反引号，代码片段用等宽字体；代码之外的部分再识别链接。</summary>
+    private static void AppendCode(InlineCollection inlines, string text, bool isBold, bool isStrike,
+        double fontSize = 14)
     {
         var parts = text.Split('`');
         for (var i = 0; i < parts.Length; i++)
         {
             if (parts[i].Length == 0) continue;
 
-            var run = new Run { Text = parts[i] };
+            // 反引号之间是行内代码：不再解析其中的链接（地址里的下划线等原样显示）。
+            if (i % 2 == 1)
+            {
+                var code = new Run { Text = parts[i] };
+                if (isBold) code.FontWeight = FontWeight.SemiBold;
+                if (isStrike) code.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
+                // 等宽：Avalonia 里直接用系统字体名，Win7 自带 Consolas（没有就落到默认等宽）
+                code.FontFamily = new FontFamily("Consolas, Courier New, monospace");
+                inlines.Add(code);
+                continue;
+            }
 
-            if (isBold) run.FontWeight = FontWeight.SemiBold;
-            if (isStrike) run.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
-            // 等宽：Avalonia 里直接用系统字体名，Win7 自带 Consolas（没有就落到默认等宽）
-            if (i % 2 == 1) run.FontFamily = new FontFamily("Consolas, Courier New, monospace");
-
-            inlines.Add(run);
+            AppendLinks(inlines, parts[i], isBold, isStrike, fontSize);
         }
+    }
+
+    /// <summary>行内链接：[文字](http/https 地址) 渲染成可点击的超链接，点击交给系统默认浏览器。</summary>
+    private static readonly Regex LinkPattern = new(
+        @"\[(?<text>[^\]]+)\]\((?<url>[^)\s]+)\)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 把普通文本里的 Markdown 链接切成「文字 Run + 超链接 + 文字 Run」。
+    /// 只放行 http / https：其它地址（javascript: / file: / 自定义协议）只画文字，不给可点击控件，
+    /// 因为外链最终走的是系统 shell，协议白名单与主窗口的 OpenExternal 保持同一口径（http/https）。
+    /// </summary>
+    private static void AppendLinks(InlineCollection inlines, string text, bool isBold, bool isStrike,
+        double fontSize)
+    {
+        if (text.Length == 0) return;
+
+        var last = 0;
+        foreach (Match match in LinkPattern.Matches(text))
+        {
+            if (match.Index > last)
+                inlines.Add(MakeRun(text[last..match.Index], isBold, isStrike));
+
+            var label = match.Groups["text"].Value;
+            var url = match.Groups["url"].Value.Trim();
+
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                // TextBlock.Inlines 是扁平的，没有 WinUI 的 Hyperlink 对象；
+                // Avalonia 的 InlineCollection.Add(Control) 会把控件包成 InlineUIContainer 塞进行内，
+                // 把 HyperlinkButton 加进去即可随行内文字一起换行。
+                var link = new Avalonia.Controls.HyperlinkButton
+                {
+                    Content = label,
+                    NavigateUri = uri,
+                    Foreground = Services.ThemeBrush.Get(null, "AccentTextFillColorPrimaryBrush"),
+                    FontSize = fontSize,
+                    FontWeight = isBold ? FontWeight.SemiBold : FontWeight.Normal,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(0),
+                    MinHeight = 0,
+                    MinWidth = 0,
+                    BorderThickness = new Thickness(0),
+                    Background = null,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                };
+
+                // ⚠️ Avalonia 的 InlineCollection 只收 string / Control（Add(Control) 内部包成
+                //    InlineUIContainer），没有 WinUI 那样可直接放进 Paragraph 的 Hyperlink 对象。
+                //    所以这里直接把 HyperlinkButton 当行内控件加进去 —— 它会随文字换行，
+                //    点击由它自己走 Launcher.LaunchUriAsync（系统默认浏览器）。
+                inlines.Add(link);
+            }
+            else
+            {
+                // 不安全的地址：只留下文字，保留蓝色下划线让人知道是链接但不提供点击。
+                var plain = MakeRun(label, isBold, isStrike);
+                plain.TextDecorations = isStrike
+                    ? Avalonia.Media.TextDecorations.Strikethrough
+                    : Avalonia.Media.TextDecorations.Underline;
+                plain.Foreground = Services.ThemeBrush.Get(null, "AccentTextFillColorPrimaryBrush");
+                inlines.Add(plain);
+            }
+
+            last = match.Index + match.Length;
+        }
+
+        if (last < text.Length) inlines.Add(MakeRun(text[last..], isBold, isStrike));
+    }
+
+    private static Run MakeRun(string text, bool isBold, bool isStrike)
+    {
+        var run = new Run { Text = text };
+        if (isBold) run.FontWeight = FontWeight.SemiBold;
+        if (isStrike) run.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
+        return run;
     }
 }

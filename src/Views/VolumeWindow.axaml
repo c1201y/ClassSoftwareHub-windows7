@@ -74,7 +74,7 @@
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   ToolTip.Tip="静音 / 取消静音">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <fa:FontIcon x:Name="ActionIcon" Glyph="&#xE74F;" FontSize="14"
+                            <fa:FontIcon x:Name="ActionIcon" Glyph="&#xE74F;" FontSize="16"
                                          VerticalAlignment="Center" />
                             <TextBlock x:Name="ActionText" Text="静音" FontSize="12.5"
                                        VerticalAlignment="Center" />
@@ -89,7 +89,7 @@
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   ToolTip.Tip="展开音量合成器">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <fa:FontIcon Glyph="&#xE92D;" FontSize="14" VerticalAlignment="Center" />
+                            <fa:FontIcon Glyph="&#xE92D;" FontSize="15" VerticalAlignment="Center" />
                             <TextBlock Text="合成器" FontSize="12.5" VerticalAlignment="Center" />
                         </StackPanel>
                     </ToggleButton>

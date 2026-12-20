@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using ClassSoftwareHub.Desktop.Core;
 
 namespace ClassSoftwareHub.Desktop.Services;
 
@@ -404,7 +405,8 @@ public static class MirrorSign
 
     /// <summary>
     /// 解析 <c>{"url":"https://download.classsoftwarehub.cn/d?u=…&amp;e=…&amp;s=…", "expiresAt":…, "ttl":900}</c>。
-    /// 只认绝对 http(s) 地址 —— 拿到的必须是能直接抓的链接，别的都当失败。
+    /// 只认**公网** http(s) 地址（2026-12-19 对齐上游：原来只校验 scheme，任何内网地址都放；
+    /// 节点被劫持或配置错时会把用户导去内网，见 <see cref="UrlGuard.IsPublicHttp"/>）。
     /// </summary>
     private static string? Parse(string body)
     {
@@ -420,10 +422,8 @@ public static class MirrorSign
             var value = url.GetString();
             if (string.IsNullOrWhiteSpace(value)) return null;
 
-            return Uri.TryCreate(value, UriKind.Absolute, out var parsed)
-                   && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
-                ? value
-                : null;
+            // ⚠️ 公网 http(s) 才收：localhost / 内网 / 非 http(s) 一律当失败（走下一条线路或直连）。
+            return UrlGuard.IsPublicHttp(value, out _) ? value : null;
         }
         catch
         {

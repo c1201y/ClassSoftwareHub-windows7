@@ -109,6 +109,25 @@
                                       SelectionChanged="SidebarEdge_SelectionChanged" />
                         </views:SettingsCard>
 
+                        <!--
+                          快捷应用独立栏摆位（自上游 dv1.2.5 移植；本地侧边栏已实现独立栏，见
+                          ToolSidebarWindow.ApplyBodyLayout）。上游文案：「快捷应用的位置 · 仅贴靠屏幕
+                          左右两边时生效」。本地自由模式贴左/右边同样有效；贴上/下边时固定夹在
+                          工具与底排之间，不吃这一项。
+                          ⚠️ 设置页（SettingsPage）里已有一份同名下拉写同一字段，两处都能改，互不冲突。
+                        -->
+                        <views:SettingsCard Header="快捷应用的位置"
+                                               Description="仅贴在屏幕左 / 右边时生效。贴在左列贯穿工具，或排在工具上方；贴上 / 下边时固定排在工具与底部按钮之间。">
+                            <views:SettingsCard.HeaderIcon>
+                                <fa:FontIcon Glyph="&#xE71D;" />
+                            </views:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="SidebarPinnedPositionCombo" MinWidth="170"
+                                      SelectionChanged="SidebarPinnedPosition_SelectionChanged">
+                                <ComboBoxItem Content="工具左侧" Tag="left" />
+                                <ComboBoxItem Content="工具上方" Tag="top" />
+                            </ComboBox>
+                        </views:SettingsCard>
+
                     </StackPanel>
                     <!--
                       ============ 侧边栏样式 ============

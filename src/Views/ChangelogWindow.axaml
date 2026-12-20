@@ -1,0 +1,30 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.Views.ChangelogWindow"
+        Title="更新日志"
+        Width="1040" Height="780"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+
+    <!--
+      更新日志独立窗口（自上游 Views/ChangelogWindow.xaml 移植，2026-12-18）。
+
+      来由：上游 dv1.3 表2-6 —— 原更新日志是应用内导航页，不引人注目，改为专门窗口。
+      本窗只提供外壳，内容仍复用 Pages/ChangelogPage（左版本列表 / 右文档式正文）。
+
+      ⚠️ 移植说明（WinUI 3 AppWindow → Avalonia）：
+        · 上游用 AppWindow / OverlappedPresenter / DisplayArea / GetDpiForWindow 手算物理像素；
+          Avalonia 一律 DIP，用 Window 的 Width/Height + WindowStartupLocation="CenterScreen"，
+          并在 .cs 里按屏幕工作区夹一遍（照 LogDetailWindow 的写法）。
+        · 上游自绘标题条（ExtendsContentIntoTitleBar + SetTitleBar）：按本仓库既有约定，
+          Win7 保留系统标题栏；标题由 XAML 的 Title="更新日志" 给出，可缩放/最大化/最小化交给系统。
+        · 单例、可再次打开、退出时真正销毁：与 LogDetailWindow 同一套口径。
+        · 内容用 fa:Frame 承载，先 Navigation.Attach 再 Navigate —— 否则 ChangelogPage 的
+          OnNavigatedTo（拉取发布说明）不会触发。
+    -->
+
+    <Grid x:Name="Root" Background="Transparent">
+        <fa:Frame x:Name="ContentFrame" />
+    </Grid>
+</Window>

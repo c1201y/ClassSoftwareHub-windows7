@@ -57,21 +57,21 @@
                      与主界面 ShellPage 的写法保持一致。 -->
                 <fa:NavigationViewItem Content="函数图像" Tag="function-plot" ToolTip.Tip="函数图像">
                     <fa:NavigationViewItem.IconSource>
-                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24"
+                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="16"
                                            Glyph="&#xE9D2;" />
                     </fa:NavigationViewItem.IconSource>
                 </fa:NavigationViewItem>
 
                 <fa:NavigationViewItem Content="方程求解" Tag="equation" ToolTip.Tip="方程求解">
                     <fa:NavigationViewItem.IconSource>
-                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24"
+                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="16"
                                            Glyph="&#xE8EF;" />
                     </fa:NavigationViewItem.IconSource>
                 </fa:NavigationViewItem>
 
                 <fa:NavigationViewItem Content="化学方程式配平" Tag="chemistry" ToolTip.Tip="化学方程式配平">
                     <fa:NavigationViewItem.IconSource>
-                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="24"
+                        <fa:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="16"
                                            Glyph="&#xE80A;" />
                     </fa:NavigationViewItem.IconSource>
                 </fa:NavigationViewItem>

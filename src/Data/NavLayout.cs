@@ -99,7 +99,7 @@ public static class NavLayout
         },
         new()
         {
-            Tag = "docs", Name = "文档库", Group = ToolGroup.System,
+            Tag = "docs", Name = "电教指南库", Group = ToolGroup.System,
             Glyph = "\uE8A5",
             Desc = "电脑优化与使用技巧的图文教程，支持按标题、简介与标签检索。",
             DefaultTopLevel = true,
@@ -110,18 +110,20 @@ public static class NavLayout
     /// 工具项：<see cref="ToolCatalog.All"/> 里除去两类——
     /// <list type="number">
     ///   <item>已经单独占了一级位置的（函数图像，<see cref="ToolDef.Standalone"/>）；</item>
-    ///   <item>本移植版的两个特例：<c>announce</c> 已在一级（<see cref="Pages"/> 里登记过，
-    ///         留在 ToolCatalog 只是为了 <c>NavigateTagCore</c> 的反查与直达参数），
-    ///         以及 <c>autoshutdown</c> —— 上游把它转正进系统工具，本移植版按用户 2026-10-11
-    ///         的决定仍留在「实验性功能」分组（虚拟键盘同理），所以不能出现在这里，
-    ///         否则导航里会同时有「实验性功能 → 自动关机」和「系统工具 → 自动关机」两个入口。</item>
+    ///   <item>本移植版的特例：<c>announce</c> 已在一级（<see cref="Pages"/> 里登记过，
+    ///         留在 ToolCatalog 只是为了 <c>NavigateTagCore</c> 的反查与直达参数）。</item>
     /// </list>
+    /// <para>
+    /// ⚠️ 自上游 1.2.5：<c>autoshutdown</c>（自动关机）已转正进系统工具，与其余工具一样参与摆位；
+    /// 上游的「实验性功能 → 自动关机」入口已撤（本移植版亦然）。
+    /// </para>
     /// ⚠️ 每次都从 ToolCatalog 现取，不再另存一份清单 —— 工具清单只有一份，抄第二份必然漂移。
     /// </summary>
     public static IReadOnlyList<NavPlaceable> Tools { get; } =
         ToolCatalog.All
             .Where(t => !t.Standalone)
             .Where(t => !ExcludedFromTools(t.Id))
+            .Where(t => !Pages.Any(p => Same(p.Tag, t.Id)))
             .Select(t => new NavPlaceable
             {
                 Tag = t.Id,
@@ -133,12 +135,17 @@ public static class NavLayout
             })
             .ToList();
 
-    /// <summary>不参与「可搬动工具」的两个 tag（原因见 <see cref="Tools"/> 的注释）。</summary>
+    /// <summary>不参与「可搬动工具」的 tag（原因见 <see cref="Tools"/> 的注释）。</summary>
     private static bool ExcludedFromTools(string id)
-        => string.Equals(id, "announce", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(id, "autoshutdown", StringComparison.OrdinalIgnoreCase);
+        => string.Equals(id, "announce", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>全部可移动项（页面项在前、工具在后）。</summary>
+    /// <summary>
+    /// 全部可移动项（页面项在前、工具在后）。
+    /// <para>
+    /// ⚠️ 本地顺带挪走「虚拟键盘」：它是 Win7 独有功能、**不在** ToolCatalog（所以不会出现在
+    /// <see cref="Tools"/> 里），也不必当作可搬动项 —— 导航里是独立一级项（见 ShellPage.axaml）。
+    /// </para>
+    /// </summary>
     public static IReadOnlyList<NavPlaceable> All { get; } = Pages.Concat(Tools).ToList();
 
     /// <summary>按 tag 找可移动项；固定项与实验性项返回 null。</summary>
@@ -146,6 +153,14 @@ public static class NavLayout
         => string.IsNullOrEmpty(tag)
             ? null
             : All.FirstOrDefault(p => string.Equals(p.Tag, tag, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// 某一组当前留在二级的项，顺序与导航子项一致（页面项在前、工具在后）。
+    /// <c>ToolsPage</c> 的卡片列表与导航子项都走它 —— 两处口径必须一样，否则会出现
+    /// 「导航里有、总览页没有」这种对不上的情况。
+    /// </summary>
+    public static IReadOnlyList<NavPlaceable> SecondLevel(ToolGroup group)
+        => All.Where(p => p.Group == group && !IsTopLevel(p.Tag)).ToList();
 
     /// <summary>这一项现在该不该显示在一级。</summary>
     public static bool IsTopLevel(string? tag)
@@ -185,14 +200,6 @@ public static class NavLayout
         s.NavTopLevel = promoted.ToArray();
         s.NavSecondLevel = demoted.ToArray();
     }
-
-    /// <summary>
-    /// 某一组当前留在二级的项，顺序与导航子项一致（页面项在前、工具在后）。
-    /// <c>ToolsPage</c> 的卡片列表与导航子项都走它 —— 两处口径必须一样，否则会出现
-    /// 「导航里有、总览页没有」这种对不上的情况。
-    /// </summary>
-    public static IReadOnlyList<NavPlaceable> SecondLevel(ToolGroup group)
-        => All.Where(p => p.Group == group && !IsTopLevel(p.Tag)).ToList();
 
     private static bool Contains(string[]? list, string? tag)
         => list is { Length: > 0 } && list.Any(t => Same(t, tag));

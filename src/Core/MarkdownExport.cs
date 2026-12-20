@@ -28,15 +28,19 @@ public static class MarkdownExport
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         var output = new StringBuilder();
         var inCode = false;
+        var fenceChar = '`';
 
         foreach (var raw in lines)
         {
             var trimmed = raw.Trim();
 
-            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            // 围栏：``` 或 ~~~（与 MarkdownText.Apply / 上游对齐，2026-12）。
+            // ⚠️ 收尾必须与开头同一种符号，否则 ``` 块里的 ~~~ 会把块提前关掉。
+            if (trimmed.Length >= 3 && (trimmed[0] == '`' || trimmed[0] == '~')
+                && trimmed[0] == trimmed[1] && trimmed[1] == trimmed[2])
             {
-                inCode = !inCode;
-                continue;
+                if (!inCode) { inCode = true; fenceChar = trimmed[0]; continue; }
+                if (trimmed[0] == fenceChar) { inCode = false; continue; }
             }
 
             if (inCode)
@@ -229,14 +233,21 @@ public static class MarkdownExport
                 continue;
             }
 
-            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            if (trimmed.Length >= 3 && (trimmed[0] == '`' || trimmed[0] == '~')
+                && trimmed[0] == trimmed[1] && trimmed[1] == trimmed[2])
             {
+                // 围栏代码块：``` 或 ~~~，收尾同符号（与 MarkdownText.Apply 同口径）。
                 FlushParagraph();
                 CloseList();
+                var opener = trimmed[0];
                 var code = new StringBuilder();
                 i++;
-                while (i < lines.Length && !lines[i].TrimStart().StartsWith("```", StringComparison.Ordinal))
+                while (i < lines.Length)
                 {
+                    var candidate = lines[i].TrimStart();
+                    if (candidate.Length >= 3 && candidate[0] == opener && candidate[1] == opener && candidate[2] == opener
+                        && candidate.Trim(opener, ' ', '\t').Length == 0)
+                        break;
                     code.AppendLine(lines[i]);
                     i++;
                 }

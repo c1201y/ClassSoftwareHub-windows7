@@ -125,12 +125,20 @@ public static class OssUpload
     /// <see cref="OssUploadResult.Url"/> 是要写进数据的「怎么读它」：
     /// 软件包 → <c>oss://对象键</c>（详情页点下载时换票据）；图标 → <c>/api/icon?k=键</c>（能直接塞进 &lt;img&gt;）。
     /// </returns>
+    /// <param name="progress">传输阶段（PUT）的字节进度。</param>
+    /// <param name="ct">用户取消。</param>
+    /// <param name="stage">
+    /// 阶段回调（自上游 dv1.2.5 对齐）：<c>(文案, 是否不确定态)</c>。
+    /// 先「正在获取上传地址（域名）…」不确定态，再「已获取上传地址，正在传输（域名）…」。
+    /// ⚠️ 回调从 <c>ConfigureAwait(false)</c> 之后的线程池线程回来，改控件前由调用方自己回 UI 线程。
+    /// </param>
     /// <exception cref="OssUploadException">见 <see cref="OssUploadErrorCode"/></exception>
     public static async Task<OssUploadResult> UploadAsync(
         string filePath,
         OssPurpose purpose,
         IProgress<UploadProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string, bool>? stage = null)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -167,6 +175,7 @@ public static class OssUpload
             SignedTarget target;
             try
             {
+                stage?.Invoke($"正在获取上传地址（{HostOf(baseUrl)}）…", true);
                 target = await SignAsync(baseUrl, info.Name, info.Length, contentType, purpose, ct).ConfigureAwait(false);
             }
             catch (OssUploadException ex) when (ex.Code == OssUploadErrorCode.Unreachable)
@@ -178,6 +187,7 @@ public static class OssUpload
             }
 
             Core.AppLog.Step("upload", $"预签名已获取｜入口={baseUrl}｜对象键={target.Key}");
+            stage?.Invoke($"已获取上传地址，正在传输（{HostOf(baseUrl)}）…", false);
             await PutAsync(target, filePath, info.Length, progress, ct).ConfigureAwait(false);
             // 传完了才把入口记下来：签发成功但传输失败，说明这个入口未必好用
             SubmitEndpoint.Remember(baseUrl);
@@ -197,6 +207,13 @@ public static class OssUpload
         var none = lastUnreachable ?? new OssUploadException(OssUploadErrorCode.Unreachable, "没有可用的提交入口");
         Core.AppLog.Fail("upload", none, $"上传失败｜文件={info.Name}｜原因=全部上传入口不可用");
         throw none;
+    }
+
+    /// <summary>阶段文案里只露域名（对齐上游 HostOf）。</summary>
+    private static string HostOf(string baseUrl)
+    {
+        try { return new Uri(baseUrl).Host; }
+        catch { return baseUrl; }
     }
 
     /// <summary>向单个入口要一条预签名地址；连不上、超时、或拿到别的东西（比如回源没生效时的 nginx HTML 页）都算它不可用。</summary>

@@ -108,6 +108,11 @@ public sealed partial class SnipEditorWindow : Window
         // 快捷键（原版 KeyboardAccelerators：Ctrl+Z/Y/C/S，Avalonia 没有，手判）
         KeyDown += Editor_KeyDown;
 
+        // 工具栏按窗口宽度换密度（自上游 2026-12-06 移植，2026-12-19）：宽窗带文字，窄窗只留
+        // 图标，保证右边三个动作（复制/保存/钉图）与粗细标签不会被挤出可视区。
+        RootGrid.SizeChanged += (_, _) => UpdateToolbarDensity();
+        RootGrid.Loaded += (_, _) => UpdateToolbarDensity();
+
         // ⚠️ 状态字定时器 2.5 秒一跳，Tick 委托把窗口吊住：关窗时必须停，
         //    否则每次截图都留一个活着的定时器 + 一整个窗口对象。
         Closed += (_, _) =>
@@ -411,6 +416,29 @@ public sealed partial class SnipEditorWindow : Window
             case Key.C: Copy_Click(BtCopy, e!); e.Handled = true; break;
             case Key.S: Save_Click(BtSave, e!); e.Handled = true; break;
         }
+    }
+
+    /// <summary>
+    /// 工具栏按窗口宽度换密度（自上游 2026-12-06 移植）：宽了就带文字，窄了只留图标，
+    /// 保证右边三个动作永远不会被推出可视区。820 是上游实测出来的分界：不带文字时工具条约 705 DIP，
+    /// 加上三个二字标签约 795 DIP。
+    /// </summary>
+    private void UpdateToolbarDensity()
+    {
+        try
+        {
+            var width = RootGrid.Bounds.Width;
+            var showLabels = width >= 820;
+            var visible = showLabels ? true : false;
+            TxtCopy.IsVisible = visible;
+            TxtSave.IsVisible = visible;
+            TxtPin.IsVisible = visible;
+
+            // 粗细那颗的「细/中/粗」一并在窄窗收起：只留图标 + 悬停提示，
+            // 否则 720 的最小窗宽下最后一个图标会被挤出可视区（上游 2026-12-06 实测）。
+            ThicknessText.IsVisible = visible;
+        }
+        catch { /* 尺寸还没算好，下次再调 */ }
     }
 
     private void Tool_Click(object? sender, RoutedEventArgs e)

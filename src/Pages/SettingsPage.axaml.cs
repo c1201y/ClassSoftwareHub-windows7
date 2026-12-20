@@ -154,6 +154,9 @@ public sealed partial class SettingsPage : PageBase
         RememberSwitch.IsChecked = s.RememberWindowBounds;
         TraySwitch.IsChecked = s.CloseToTray;
         ShellMenuSwitch.IsChecked = s.ShellMenuEnabled;
+        // 快捷应用的位置（自上游 1.2.5 移植；未知值一律落回「工具左侧」）
+        SidebarPinnedPositionCombo.SelectedIndex =
+            string.Equals(s.SidebarPinnedPosition, "top", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         LoadHotkeySettings();
         RefreshLicenseCard();
 
@@ -1821,10 +1824,16 @@ public sealed partial class SettingsPage : PageBase
     {
         // ⛔ 官方发布版**不显示**「输入激活码」按钮（上游 dv1.2.0-insider1.11）：
         //    签名在编译期写进程序集，本来就不需要用户做任何事；摆一个永远点不出东西的
-        //    按钮只会让人以为"这版还要激活"。已用激活码激活的自行编译版同理 —
-        //    按钮留着也没意义（点开只是再念一遍状态），一并隐藏。
-        var hideAction = Core.BuildIdentity.IsOfficial || Services.License.LicenseStore.IsActivated;
-        try { LicenseActionButton.IsVisible = !hideAction; } catch { }
+        //    按钮只会让人以为"这版还要激活"。
+        // 自上游 1.2.5：已激活的自行编译版改为给出「更换激活码」入口（不再把按钮藏掉）——
+        // 用户换设备 / 换码时找不到入口。官方发布版不需要激活，仍不摆按钮。
+        try
+        {
+            LicenseActionButton.Content = Services.License.LicenseStore.IsActivated
+                ? "更换激活码" : "输入激活码";
+            LicenseActionButton.IsVisible = !Core.BuildIdentity.IsOfficial;
+        }
+        catch { }
 
         if (Core.BuildIdentity.IsOfficial)
         {
@@ -1853,8 +1862,9 @@ public sealed partial class SettingsPage : PageBase
     {
         try
         {
-            // 官方发布版与已激活的自行编译版都只展示状态，不再要求输入激活码
-            if (Core.BuildIdentity.IsOfficial || Services.License.LicenseStore.IsActivated)
+            // 自上游 1.2.5：官方发布版无需激活（仅展示状态）；已激活的自行编译版改为
+            // 直接打开激活对话框（= 更换激活码），不再只弹一个「已激活」状态弹窗。
+            if (Core.BuildIdentity.IsOfficial)
             {
                 await new ContentDialog
                 {
@@ -1934,11 +1944,14 @@ public sealed partial class SettingsPage : PageBase
             Opacity = 0.7,
         });
 
-        foreach (var group in new[] { ToolGroup.Classroom, ToolGroup.System })
+        // 自上游 1.2.5：多出「实用工具」组，这里一并列出（Classroom → Utility → System）。
+        foreach (var group in new[] { ToolGroup.Classroom, ToolGroup.Utility, ToolGroup.System })
         {
             body.Children.Add(new TextBlock
             {
-                Text = group == ToolGroup.System ? "系统工具" : "课堂工具",
+                Text = group == ToolGroup.System ? "系统工具"
+                     : group == ToolGroup.Utility ? "实用工具"
+                     : "课堂工具",
                 FontSize = 13,
                 FontWeight = FontWeight.SemiBold,
                 Margin = new Thickness(0, 6, 0, 0),
@@ -2030,6 +2043,23 @@ public sealed partial class SettingsPage : PageBase
         {
             Core.AppLog.Fail("settings", ex, "调整导航栏项目");
         }
+    }
+
+    private void SidebarPinnedPosition_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (SidebarPinnedPositionCombo.SelectedItem is not ComboBoxItem item
+            || item.Tag is not string value) return;
+        if (value is not ("left" or "top")) value = "left";
+
+        var s = App.Settings.Current;
+        if (string.Equals(s.SidebarPinnedPosition, value, StringComparison.Ordinal)) return;
+
+        s.SidebarPinnedPosition = value;
+        App.Settings.Save();
+        // 与 SidebarLookPage 同口径：立刻让侧边栏重建，不等重开。
+        try { ToolSidebarWindow.ApplyModules(); }
+        catch (Exception ex) { Core.AppLog.Catch("sidebar", "按快捷应用位置重建侧边栏", ex, Core.LogLevel.Debug); }
     }
 
     // ── 自定义背景图（Backdrop = image）────────────────────────────────

@@ -175,7 +175,8 @@ public static class MarkdownDocParser
             }
 
             // 列表项
-            if (TryListItem(raw, out var itemLevel, out var ordered, out var marker, out var itemText))
+            if (TryListItem(raw, out var itemLevel, out var ordered, out var marker,
+                            out var itemText, out var itemChecked))
             {
                 FlushParagraph();
 
@@ -186,7 +187,8 @@ public static class MarkdownDocParser
 
                 list ??= new List<DocListItem>();
                 listOrdered = ordered;
-                list.Add(new DocListItem(itemLevel, marker, DocInline.Parse(itemText.Trim())));
+                list.Add(new DocListItem(
+                    itemLevel, marker, DocInline.Parse(itemText.Trim()), itemChecked));
                 i++;
                 continue;
             }
@@ -362,12 +364,13 @@ public static class MarkdownDocParser
     }
 
     private static bool TryListItem(
-        string raw, out int level, out bool ordered, out string marker, out string text)
+        string raw, out int level, out bool ordered, out string marker, out string text, out bool? check)
     {
         level = 0;
         ordered = false;
         marker = "";
         text = "";
+        check = null;
 
         var indent = 0;
         while (indent < raw.Length && raw[indent] == ' ') indent++;
@@ -379,8 +382,21 @@ public static class MarkdownDocParser
         // 无序：- / * / + 后面跟空格
         if ((rest[0] is '-' or '*' or '+') && rest[1] == ' ')
         {
-            marker = "•";
-            text = rest[2..];
+            var body = rest[2..];
+
+            // 任务列表：- [ ] / - [x]（大小写都认）。认出来就不画圆点，改画勾选框
+            if (body.Length >= 3 && body[0] == '[' && body[2] == ']')
+            {
+                var mark = char.ToLowerInvariant(body[1]);
+                if (mark is ' ' or 'x')
+                {
+                    check = mark == 'x';
+                    body = body.Length > 3 ? body[3..].TrimStart() : "";
+                }
+            }
+
+            marker = check is null ? "•" : "";
+            text = body;
             return true;
         }
 

@@ -73,6 +73,20 @@ public sealed class OobeSession
     /// </summary>
     public void Prepare() => _window.NavigateToPage(Steps[0], forward: true, animate: false);
 
+    /// <summary>
+    /// 上次没走完的断点恢复（自上游 dv1.2.5-insider1.1 的 OobePendingStep 语义，2026-12-19）：
+    /// 直接跳到保存的那一步，不播前进动画。
+    /// </summary>
+    public void Restore(int index)
+    {
+        index = Math.Clamp(index, 0, Steps.Length - 1);
+        Index = index;
+        _window.NavigateToPage(Steps[index], forward: index > 0, animate: false);
+    }
+
+    /// <summary>当前步骤下标 —— 关窗时存进存档，供下次续到原步骤。</summary>
+    public int CurrentIndex => Index;
+
     /// <summary>窗口真的显示之后才调 —— 构造期间播动画，用户看不到。</summary>
     public void Play() => Started?.Invoke(this, EventArgs.Empty);
 
@@ -92,6 +106,28 @@ public sealed class OobeSession
         index = Math.Clamp(index, 0, Steps.Length - 1);
         Index = index;
         _window.NavigateToPage(Steps[index], forward, animate: true);
+        SaveBreakpoint();
+    }
+
+    /// <summary>
+    /// 每步翻页时把当前步骤与草稿写进存档（OobeDraftJson / OobePendingStep）：
+    /// 用户中途关窗或被强杀，下次启动仍能回到原步骤并保留已填内容。
+    /// 只在真实翻页时写；写失败不影响向导继续。
+    /// </summary>
+    private void SaveBreakpoint()
+    {
+        try
+        {
+            var s = App.Settings.Current;
+            s.OobeDraftJson = System.Text.Json.JsonSerializer.Serialize(Draft);
+            s.OobePendingStep = Index;
+            s.OobeState = OobeStates.Pending;
+            App.Settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Core.AppLog.Catch("oobe", "保存向导断点", ex, Core.LogLevel.Debug);
+        }
     }
 
     /// <summary>外观预览：只改本窗显示，收尾时才写进设置。</summary>

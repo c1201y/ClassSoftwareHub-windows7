@@ -73,7 +73,8 @@ public sealed class DownloadTask : INotifyPropertyChanged
 {
     public DownloadTask(string url, string? suggestedName, string? title,
         DownloadRoute route = DownloadRoute.Setting,
-        DownloadTaskKind kind = DownloadTaskKind.File, string note = "", string? directory = null)
+        DownloadTaskKind kind = DownloadTaskKind.File, string note = "", string? directory = null,
+        string? expectedHash = null)
     {
         Url = url;
         SuggestedName = suggestedName;
@@ -81,6 +82,7 @@ public sealed class DownloadTask : INotifyPropertyChanged
         Kind = kind;
         Note = note;
         Dir = directory;              // 空 = 走 DownloadService.SaveDir（用户设的默认目录 / 系统下载）
+        ExpectedHash = expectedHash;  // 软件清单里的校验值（2026-12-19 对齐上游 V26；空 = 不校验）
         Title = string.IsNullOrWhiteSpace(title)
             ? DownloadService.ResolveFileName(url, suggestedName)
             : title!.Trim();
@@ -112,6 +114,12 @@ public sealed class DownloadTask : INotifyPropertyChanged
     /// 重试要沿用同一个目录，否则用户会以为「重试跑丢了之前选的路径」。
     /// </summary>
     public string? Dir { get; }
+
+    /// <summary>
+    /// 软件清单里附带的校验值（<c>downloads[].hash</c>，2026-12-19 对齐上游 V26）。<c>null</c> = 清单没给，不校验。
+    /// 下载完成后由 <see cref="DownloadService"/> 算哈希比对，不符就丢弃这条线路。
+    /// </summary>
+    public string? ExpectedHash { get; }
 
     /// <summary>卡片标题下面那行固定说明（更新包用；普通下载为空则整行不占位）。</summary>
     public string Note { get; }
@@ -485,9 +493,9 @@ public sealed class DownloadManager
     /// 好在 UI 线程上更新 <see cref="Tasks"/>（ObservableCollection 不能跨线程改）。
     /// </summary>
     public DownloadTask Start(string url, string? suggestedName = null, string? title = null,
-        DownloadRoute route = DownloadRoute.Setting, string? directory = null)
+        DownloadRoute route = DownloadRoute.Setting, string? directory = null, string? expectedHash = null)
     {
-        var task = new DownloadTask(url, suggestedName, title, route, directory: directory);
+        var task = new DownloadTask(url, suggestedName, title, route, directory: directory, expectedHash: expectedHash);
         Tasks.Insert(0, task);        // 新任务排最前，用户一眼看到刚点的那个
         Changed?.Invoke();
         _ = RunAsync(task);
@@ -515,7 +523,8 @@ public sealed class DownloadManager
         // 「Parameter 'url'」并把失败文案覆盖成「下载失败」。重来请回 AppData 管理页重新勾选。
         if (task.IsCleanup) return;
         Remove(id);
-        Start(task.Url, task.SuggestedName, task.Title, task.Route, task.Dir);
+        // ⚠️ 重试也要带上清单校验值（2026-12-19 对齐上游 V26）：不然重试一次就等于把完整性校验绕过去了。
+        Start(task.Url, task.SuggestedName, task.Title, task.Route, task.Dir, task.ExpectedHash);
     }
 
     // ── 外部托管任务（更新包，自上游 1.2.0 移植）────────────────
@@ -634,7 +643,8 @@ public sealed class DownloadManager
         try
         {
             var file = await DownloadService.DownloadAsync(
-                task.Url, task.SuggestedName, task.Dir, progress, task.Cancellation.Token, task.Route);
+                task.Url, task.SuggestedName, task.Dir, progress, task.Cancellation.Token, task.Route,
+                task.ExpectedHash);
 
             task.FileName = file.FileName;
             task.Path = file.Path;

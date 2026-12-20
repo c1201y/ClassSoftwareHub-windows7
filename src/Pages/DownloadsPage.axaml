@@ -115,7 +115,7 @@
             <!-- 空状态：一条任务都没有的时候 -->
             <StackPanel x:Name="EmptyPanel" Grid.Row="1" Margin="0,14,0,0" Spacing="12" IsVisible="False"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
-                <fa:FontIcon Glyph="&#xE896;" FontSize="34" Opacity="0.45" HorizontalAlignment="Center" />
+                <fa:FontIcon Glyph="&#xE896;" FontSize="28" Opacity="0.45" HorizontalAlignment="Center" />
                 <TextBlock Text="当前无下载任务" FontSize="15" FontWeight="SemiBold" Opacity="0.75"
                            HorizontalAlignment="Center" />
                 <TextBlock MaxWidth="420" TextAlignment="Center" TextWrapping="Wrap" FontSize="12.5" Opacity="0.6"

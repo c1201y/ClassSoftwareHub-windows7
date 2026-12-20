@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using ClassSoftwareHub.Desktop.Core;
+using ClassSoftwareHub.Shared.Updating;
 
 namespace ClassSoftwareHub.Desktop.Services.Updating;
 
@@ -120,6 +121,27 @@ public sealed class UpdateService
         {
             AppLog.Step("update", $"检查更新｜结果=已是最新｜最新发布={newest.Tag}｜通道内发布数={releases.Count}｜通道={ch}");
             return UpdateCheckResult.None($"已是最新（{ch} 通道）。");
+        }
+
+        // 回滚记录挡住的那一版直接跳过（自上游 2026-12-13 移植，2026-12-18）。
+        // 那台机器上这个包装上去起不来、靠本地缓存回滚过；不挡就会「更新→坏→回滚→再更新」无限循环。
+        // ⚠️ 只挡**恰好这一版**：换个版本号（修好了）照常提示更新。
+        var blocked = RollbackCache.ReadBlockedVersion();
+        if (!string.IsNullOrEmpty(blocked))
+        {
+            if (VersionCompare.Compare(blocked, currentVersion) == 0)
+            {
+                // 当前就跑在"被挡"的版本上 ⇒ 说明运行库已经补齐、它其实能用：记录作废
+                RollbackCache.ClearBlockMarker();
+                AppLog.Info("update", $"回滚记录作废｜当前版本={currentVersion} 已能正常运行");
+            }
+            else if (VersionCompare.Compare(blocked, newest.Version) == 0)
+            {
+                AppLog.Warn("update",
+                    $"检查更新｜结果=跳过｜原因=该版本在本机曾无法运行（已回滚）｜被挡版本={blocked}｜通道={ch}");
+                return UpdateCheckResult.None(
+                    $"检测到 {blocked}，但这个版本在这台电脑上无法运行，已自动跳过。后续版本仍会正常提示。");
+            }
         }
 
         AppLog.Done("update", $"检查更新｜结果=发现新版本｜新版本={newest.Tag}｜当前版本={currentVersion}｜通道={ch}");
@@ -500,8 +522,15 @@ public sealed class UpdateService
     /// 不支持的扩展名抛 <see cref="NotSupportedException"/>：
     ///    直接 Process.Start 非 PE 文件时调用本身不抛异常，
     ///    应用会照常退出且未安装任何内容。
+    ///
+    /// <para>
+    /// <paramref name="quiet"/> = true 时把 <c>/SILENT</c> 换成 <c>/VERYSILENT</c>：
+    ///   前者还留一条安装进度条，后者整块窗口都不出现。给「下载完自动安装」「启动时安装」用 ——
+    ///   那条路用户没点任何按钮，凭空冒出一个进度条反而像出了事（自上游 1.2.5 移植）。
+    ///   手动点「立即更新」仍传 false（保留进度条，装几十秒不至于看着像没反应）。
+    /// </para>
     /// </summary>
-    public static void RunInstaller(string installerPath)
+    public static void RunInstaller(string installerPath, bool quiet = false)
     {
         if (string.IsNullOrWhiteSpace(installerPath))
             throw new ArgumentException("安装包路径为空。", nameof(installerPath));
@@ -548,7 +577,8 @@ public sealed class UpdateService
             ? " /MERGETASKS=\"desktopicon\""
             : " /MERGETASKS=\"!desktopicon\"";
         var innoArgs =
-            "/SP- /SILENT /NORESTART /CLOSEAPPLICATIONS /SUPPRESSMSGBOXES" + tasksArg;
+            (quiet ? "/SP- /VERYSILENT" : "/SP- /SILENT")
+            + " /NORESTART /CLOSEAPPLICATIONS /SUPPRESSMSGBOXES" + tasksArg;
 
         if (ext == ".msi")
         {
@@ -623,6 +653,12 @@ public sealed class UpdateService
     /// </summary>
     public static int? ConsumeInstallOutcome()
     {
+        // 先读走"这次本来要装哪个版本"（由 UpdateFlow 在拉起安装器前写入），无论有没有退出码都清掉。
+        // 自上游 main（2026-12-15）移植：上一次静默安装失败后旧版启动，若没有这条记录，
+        // 就无法知道失败的版本号，回滚后又会被自动更新装回同一个坏包。
+        var attemptVersion = RollbackCache.ReadAttemptVersion();
+        RollbackCache.ClearAttempt();
+
         try
         {
             var path = InstallOutcomePath;
@@ -637,6 +673,14 @@ public sealed class UpdateService
                 RebootRequired = true;
                 AppLog.Info("update", $"上次安装｜结果=成功但需重启｜原始退出码={code}｜处置=重启后完成安装");
                 return 0;
+            }
+
+            // 非 0 = 这次静默安装失败了（应用当时已经退出）。记下失败版本，更新检查会跳过它 ——
+            // 否则旧版启动后自动下载（复用本地坏包）并再次安装，形成「失败 → 回滚 → 再装」死循环。
+            if (code != 0 && !string.IsNullOrEmpty(attemptVersion))
+            {
+                RollbackCache.WriteBlockMarker(attemptVersion!, $"上次静默安装失败（退出码 {code}）");
+                AppLog.Warn("update", $"上次安装未成功｜退出码={code}｜已记录跳过版本={attemptVersion}");
             }
 
             RebootRequired = false;

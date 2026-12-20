@@ -106,9 +106,19 @@ public static class AppDataScan
         new(@"BraveSoftware\Brave-Browser\User Data\*\Cache", AppDataZone.Local, AppDataKind.Browser,
             "Brave 网页缓存。"),
 
-        // ── 商店应用（每个包的 LocalCache，界面文字叫「应用商店」类）──
-        new(@"Packages\*\LocalCache", AppDataZone.Local, AppDataKind.Store,
-            "商店应用的本地缓存。目录本身保留，只清里面的内容。"),
+        // ── 商店应用（界面文字叫「应用商店」类）──
+        // ⛔⛔ **`Packages\*\LocalCache` 曾经在这里，2026-11-29 按上游 Nick 的决定整条移除**，
+        //    不要加回来。理由有实据（上游 2026-12-18 复核时在真机核对）：
+        //      · 对 MSIX / Desktop Bridge 应用，`LocalCache\Local` 与 `LocalCache\Roaming` 是
+        //        **文件虚拟化把 AppData 写入重定向过去的落点**，装的是完整用户数据（配置、插件、
+        //        数据库），不是缓存。上游本机 128 个包里 84 个有 LocalCache。
+        //      · 删掉重定向副本会留 tombstone（墓碑记录），之后可能继续遮蔽真实文件，应用读不到
+        //        自己的配置就起不来。
+        //      · `*` 不区分包，把 Store 本体和外壳宿主也命中了。`Microsoft.WindowsStore` 的
+        //        LocalCache 里是 `Msa…_PersistentEntitlementsCache.json`（授权）、
+        //        `Msa…_MinimalLibraryCache.json`（已拥有库）与 `perUserCache_*`；清掉之后 Store
+        //        要重新拉账户与许可，表现是白屏、登录循环、点了没反应 —— 用户反馈的正是这个。
+        //    这一层只留下**真临时区**（TempState / AC\Temp），清掉应用会自己重建。
         new(@"Packages\*\TempState", AppDataZone.Local, AppDataKind.Store,
             "商店应用的临时状态。"),
         new(@"Packages\*\AC\Temp", AppDataZone.Local, AppDataKind.Store,
@@ -298,7 +308,7 @@ public static class AppDataScan
     /// 四道判据，缺一不可：
     ///  ① 路径确实在 <c>%LOCALAPPDATA%</c> 或 <c>%APPDATA%</c> 之下（不是别处凑巧同名的目录）；
     ///  ② **相对段数 ≥ 2** —— 一级目录永不整目录清理；
-    ///  ③ 不是 reparse point（不能顺着联接点删到别的地方去）；
+    ///  ③ 逐级不是 reparse point（任一中间段被换成联接点就拒，不能顺着联接点删到别的地方去）；
     ///  ④ 命中白名单模式（逐段比对）。
     ///
     /// ⛔⛔ ② 有一条**白名单显式点名**的例外，见下方注释。
@@ -324,7 +334,15 @@ public static class AppDataScan
 
             var segs = rel.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
             if (segs.Any(s => s is "." or "..")) return false;              // ③ 轨迹里不许有跳转
-            if (IsReparsePoint(full)) return false;                         // ③ 联接点
+
+            // ③ 逐级检查（自上游 dv1.2.5 对齐，安全项 T35）：中间任一级被换成联接点，
+            //    删进去就会落到白名单之外 —— 只查末端挡不住中间段的偷换。
+            var probe = rootFull.TrimEnd(Path.DirectorySeparatorChar);
+            foreach (var seg in segs)
+            {
+                probe = Path.Combine(probe, seg);
+                if (IsReparsePoint(probe)) return false;
+            }
 
             var rule = RulesFor(zone).FirstOrDefault(r => Matches(r.Pattern, segs));   // ④ 白名单
             if (rule is null) return false;

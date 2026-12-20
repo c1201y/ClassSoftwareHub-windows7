@@ -79,11 +79,20 @@ public sealed partial class WelcomeWindow : Window
         InitializeComponent();
         Configure();
 
-        _session = OobeSession.Attach(this, OobeDraft.FromSettings());
+        _session = OobeSession.Attach(this, LoadDraftOrRestore());
 
         // 第一页在这里就建好（含开场控件），窗口显示出来时第一帧就有内容。
         // 动画不在这里播：那个等窗口真的露脸（StartOnce）。
         _session.Prepare();
+
+        // 自上游 dv1.2.5-insider1.1 的 OobePendingStep 语义（2026-12-19）：上次中断在某一步，
+        // 这次直接回到那一步（草稿内容由 LoadDraftOrRestore 从 OobeDraftJson 反序列化回来）。
+        // 只在「不是预览、且存档里确有断点」时恢复；恢复完成后再把断点清掉。
+        if (!_preview && App.Settings.Current.OobePendingStep > 0)
+        {
+            try { _session.Restore(App.Settings.Current.OobePendingStep); }
+            catch (Exception ex) { AppLog.Catch("oobe", "恢复向导断点", ex, Core.LogLevel.Debug); }
+        }
 
         // 导航必须等窗口真的显示出来：构造期间播动画，页面会直接跳到终值，
         // 用户看到的是"一闪就到位"，等于没做。Opened / Root.Loaded / Activated 谁先到都行，用守卫去重。
@@ -92,6 +101,31 @@ public sealed partial class WelcomeWindow : Window
         Activated += (_, _) => StartOnce();
 
         Closed += OnClosed;
+    }
+
+    // ── 草稿 / 断点（自上游 dv1.2.5-insider1.1 的 OobeDraftJson / OobePendingStep，2026-12-19）──
+
+    /// <summary>
+    /// 有草稿就反序列化回来（用户上次中途关窗已填内容不丢），没有就按当前设置生成新草稿。
+    /// 解析失败时退回 FromSettings，不让坏 JSON 卡住向导。
+    /// </summary>
+    private static OobeDraft LoadDraftOrRestore()
+    {
+        try
+        {
+            var json = App.Settings.Current.OobeDraftJson;
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var draft = System.Text.Json.JsonSerializer.Deserialize<OobeDraft>(json);
+                if (draft is not null) return draft;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Catch("oobe", "读取向导草稿（退回当前设置）", ex, Core.LogLevel.Debug);
+        }
+
+        return OobeDraft.FromSettings();
     }
 
     // ── 底部导航条 ───────────────────────────────────────────────────────
@@ -447,6 +481,38 @@ public sealed partial class WelcomeWindow : Window
     {
         _closed = true;
         _instance = null;
+
+        // 点「完成」（FinishOobe 已置 _finished）→ 什么都不用补；这里只处理「用户中途按 × 关掉」：
+        // 自上游 dv1.2.5-insider1.1 的 OobeDraftJson / OobePendingStep 语义（2026-12-19）：
+        // 把当前草稿与步骤存进存档，OobeState 保持 Pending，下次启动直接回到这一步并保留已填内容，
+        // 而不是把半套选择当成正式设置落定。
+        if (!_finished)
+        {
+            try
+            {
+                var s = App.Settings.Current;
+                if (_session is not null)
+                {
+                    s.OobeDraftJson = System.Text.Json.JsonSerializer.Serialize(_session.Draft);
+                    s.OobePendingStep = _session.CurrentIndex;
+                }
+                s.OobeState = OobeStates.Pending;
+                App.Settings.Save();
+                AppLog.Info("oobe", "初次配置中途关闭｜草稿与步骤已保存｜下次续接");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Catch("oobe", "保存向导中途草稿", ex, Core.LogLevel.Debug);
+            }
+
+            OobeSession.Detach();
+
+            // 主窗口仍在等第一帧：即使向导没走完也要把它亮出来（用户能继续用软件，下次再续）。
+            try { _onDone?.Invoke(); }
+            catch (Exception ex) { AppLog.Catch("oobe", "中途关闭后显示主窗口", ex); }
+            return;
+        }
+
         FinishOobe();
     }
 
@@ -468,6 +534,9 @@ public sealed partial class WelcomeWindow : Window
             if (_session is not null) ApplySettings(_session.Draft);
 
             App.Settings.Current.OobeState = OobeStates.Done;
+            // 走完向导：断点与草稿一并清掉（下次别再恢复到旧步骤）。
+            App.Settings.Current.OobeDraftJson = "";
+            App.Settings.Current.OobePendingStep = 0;
             App.Settings.Save();
 
             AppLog.Info("oobe", "初次配置完成｜设置写入=是（按用户选择）");

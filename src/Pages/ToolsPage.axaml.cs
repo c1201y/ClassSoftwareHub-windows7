@@ -39,9 +39,12 @@ public sealed partial class ToolsPage : PageBase
     {
         base.OnNavigatedTo(parameter);
 
+        // 自上游 1.2.5：新增「实用工具」组（parameter = utility）。
         var group = string.Equals(parameter as string, "system", StringComparison.OrdinalIgnoreCase)
             ? ToolGroup.System
-            : ToolGroup.Classroom;
+            : string.Equals(parameter as string, "utility", StringComparison.OrdinalIgnoreCase)
+                ? ToolGroup.Utility
+                : ToolGroup.Classroom;
         Group = group;
 
         // ⚠️ 卡片清单与导航子项同源（都走 NavLayout.SecondLevel）：2026-11-04（自上游 1.10 移植）起
@@ -53,13 +56,15 @@ public sealed partial class ToolsPage : PageBase
         CardColumnLeft.ItemsSource = items.Where((_, i) => i % 2 == 0).ToList();
         CardColumnRight.ItemsSource = items.Where((_, i) => i % 2 == 1).ToList();
 
-        TitleText.Text = group == ToolGroup.System ? "系统工具" : "课堂工具";
+        TitleText.Text = group == ToolGroup.System ? "系统工具"
+            : group == ToolGroup.Utility ? "实用工具"
+            : "课堂工具";
 
         // 全部提到一级之后就剩下两条空列 —— 给一句说明，别让人以为页面坏了
         EmptyHint.IsVisible = items.Count == 0;
 
         // 「常用工具窗口」那一块讲的是抽号 / 计时 / 时钟，只属于课堂组
-        PaletteBlock.IsVisible = group != ToolGroup.System;
+        PaletteBlock.IsVisible = group == ToolGroup.Classroom;
     }
 
     private bool _loading;

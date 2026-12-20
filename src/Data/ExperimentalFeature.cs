@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace ClassSoftwareHub.Desktop.Data;
@@ -41,6 +41,8 @@ public sealed class ExperimentalFeature
 /// ⚠️ 本移植版的「实验性功能」导航子项仍然是 <c>ShellPage.axaml</c> 里 XAML 硬写的
 /// （FA 2.4.1 的选中竖线只认 XAML 子项，原因见那里的长注释），所以加一项要改三处：
 /// ① 这里；② <c>ShellPage.axaml</c> 的子项；③ <c>NavigateTagCore</c> 的 case。
+/// 本移植版还有一条差异：清单为空时 <c>ShellPage</c> 会把 <c>ExperimentalNav</c> 整块收起
+/// （<c>ShellPage.axaml.cs</c> 的 <c>ConfigureExperimentalNav</c>），清单非空时自动恢复显示。
 /// </para>
 ///
 /// <para>
@@ -53,58 +55,21 @@ public static class ExperimentalFeatureCatalog
 {
     /// <summary>
     /// 清单。顺序与 <c>ExperimentalPage</c> 的卡片一致（新的追加在对应位置）。
-    /// ⚠️ 本移植版比上游多一项：<c>autoshutdown</c>（自动关机）——
-    /// 上游 dv1.1.3 把虚拟键盘换成了自动关机，本移植版按用户 2026-10-11 的决定两个都留。
+    /// <para>
+    /// ⛔ **目前为空**（上游 1.2.5）：唯一一项「程序专杀」验收通过后已转正，
+    /// 从本表移除并并入系统工具（见 <see cref="ToolCatalog"/> 的 <c>procguard</c> 条目）。
+    /// 空表时导航里的「实验性功能」分组会整块收起（见 <c>ShellPage</c> 构造里的 ExperimentalNav 处理）；
+    /// 以后再加实验特性，往这里加一条即可自动恢复。
+    /// </para>
+    /// <para>
+    /// ⚠️ 本移植版独有项不在这里：虚拟键盘已提升为独立导航项（Win7 保留功能，上游已下线）；
+    /// 自动关机已随上游转正进 <see cref="ToolCatalog"/> 的 System 组。
+    /// 本机核实 / 应用卸载 / 开机启动项 按上游从导航与搜索入口撤下，**路由 case 保留**（深链仍可进）。
+    /// </para>
     /// </summary>
     public static readonly IReadOnlyList<ExperimentalFeature> All = new List<ExperimentalFeature>
     {
-        // 本机核实：拿本机已装软件跟清单对一遍。
-        // ⚠️ 为啥塞实验性：结果**明显不准**（只读「程序和功能」注册表，匹配靠名称模糊比对，
-        //    Store 版 / 免安装版 / 改了名的全认不出来）。放一级导航容易被当成装机验收依据。
-        new ExperimentalFeature
-        {
-            Id = "machinecheck", Name = "本机核实",
-            Desc = "对照本机的已安装程序记录，看清单里的软件装没装",
-            Glyph = "\uE7F4", Tag = "machinecheck"
-        },
-
-        // 程序专杀：用户自己指定进程名，每个程序单独配结束时间点。
-        // ⚠️ 与白板专杀各存各的配置、各跑各的定时器（Nick 明确要求白板独立）。
-        new ExperimentalFeature
-        {
-            Id = "procguard", Name = "程序专杀",
-            Desc = "为指定程序设定结束时间点，到点结束其后驻留进程",
-            Glyph = "\uE7E8", Tag = "procguard"
-        },
-
-        // 虚拟键盘（本移植版保留，上游已在 dv1.1.3 下线）。
-
-        // 自动关机（本移植版与虚拟键盘并存，上游是替换）。
-        new ExperimentalFeature
-        {
-            Id = "autoshutdown", Name = "自动关机",
-            Desc = "按星期设定关机时间点，到点自动关机（可直接关，也可用系统的滑动关机）",
-            Glyph = "\uE787", Tag = "autoshutdown"
-        },
-
-        // 应用卸载（2026-10-12 加）。⚠️ 为啥塞实验性：卸载不可逆，而扫描口径有已知盲区。
-        // ⚠️ tag 在本移植版是 uninstall（上游 1.10 叫 uninstaller）—— 与 ShellPage / 命令行参数一字不差。
-        new ExperimentalFeature
-        {
-            Id = "uninstall", Name = "应用卸载",
-            Desc = "按分类列出本机已安装的软件，调用其自带卸载程序；卸载后可扫描并清理残留（进隔离区，可还原）",
-            Glyph = "\uE74D", Tag = "uninstall"
-        },
-
-        // 开机启动项（2026-10-16 加）。⚠️ 为啥塞实验性：只覆盖注册表 Run 与启动文件夹，
-        //    服务 / 计划任务 / 组策略启动脚本都不在范围内，容易被当成"全部自启项"。
-        new ExperimentalFeature
-        {
-            Id = "startup", Name = "开机启动项",
-            Desc = "列出开机自启项（注册表 Run + 启动文件夹），逐个启用 / 禁用；启用状态与任务管理器同源",
-            Glyph = "\uE945", Tag = "startup"
-        },
-
+        // 「程序专杀」（procguard）已转正，不再是实验性功能（见 ToolCatalog）。
     };
 
     /// <summary>

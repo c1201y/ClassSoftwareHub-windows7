@@ -18,15 +18,21 @@ public sealed record DocRun(
     string? Link = null,
     bool Bold = false,
     bool Italic = false,
-    bool Code = false);
+    bool Code = false,
+    bool Strike = false);
 
 /// <summary>标题。<paramref name="Level"/> 1~6（1 最大）。</summary>
 public sealed record DocHeadingBlock(int Level, IReadOnlyList<DocRun> Runs) : DocBlock;
 
 public sealed record DocParagraphBlock(IReadOnlyList<DocRun> Runs) : DocBlock;
 
-/// <summary>列表里的一项。<paramref name="Marker"/> 是显示用的符号或原编号。</summary>
-public sealed record DocListItem(int Level, string Marker, IReadOnlyList<DocRun> Runs);
+/// <summary>
+/// 列表里的一项。<paramref name="Marker"/> 是显示用的符号或原编号。
+/// <paramref name="Checked"/> 不为空表示这是任务列表项（<c>- [ ]</c> / <c>- [x]</c>），
+/// 此时 <paramref name="Marker"/> 不再显示，改画勾选框。
+/// </summary>
+public sealed record DocListItem(
+    int Level, string Marker, IReadOnlyList<DocRun> Runs, bool? Checked = null);
 
 public sealed record DocListBlock(bool Ordered, IReadOnlyList<DocListItem> Items) : DocBlock;
 

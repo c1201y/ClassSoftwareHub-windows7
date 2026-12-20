@@ -143,6 +143,32 @@ jobs:
             -o dist/win7/app
           if ($LASTEXITCODE -ne 0) { throw '应用本体发布失败' }
 
+      # ── 2.5 瘦包负载（框架依赖，自上游 build-installer.yml 移植，2026-12-18）──
+      #     不含 .NET 6 运行时：机器上已装 .NET 6 桌面运行时 + VC++ 才跑得起来。
+      #     与完整包同版本一起出（Win7 版之前只出完整包，更新器永不选 slim —— P0/V3、P06）。
+      #     ⚠️ 输出到 dist/win7/app-slim（不是 dist/win7/app），否则会把完整包覆盖掉；
+      #        .iss 用 /DPayloadDir 指到这里、/DSlim=1 让产物名带 -slim。
+      - name: 发布瘦包负载（不含运行时）
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath 'dist/win7/app-slim') { Remove-Item -Recurse -Force 'dist/win7/app-slim' }
+          dotnet publish $env:PROJECT_APP `
+            -c Release -r win-x64 --self-contained false `
+            -p:PublishTrimmed=false -p:PublishReadyToRun=true `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            "-p:CshBuildStampB64=${{ steps.stamp.outputs.b64 }}" `
+            -o dist/win7/app-slim
+          if ($LASTEXITCODE -ne 0) { throw '瘦包负载发布失败' }
+
+          # 瘦包不该带 coreclr.dll（带了说明 self-contained 没生效，发出去就是"完整包冒充瘦包"）
+          if (Test-Path -LiteralPath 'dist/win7/app-slim/coreclr.dll') {
+            throw '瘦包负载里竟然有 coreclr.dll —— --self-contained false 没生效，停止。'
+          }
+          # 同目录既要有 runtimeconfig（依赖全局运行时）也要有主 dll
+          if (-not (Test-Path -LiteralPath 'dist/win7/app-slim/ClassSoftwareHub.dll')) {
+            throw '瘦包负载里找不到 ClassSoftwareHub.dll。'
+          }
+
       # ── 3. 启动器（自包含 + 裁剪 + 单文件）──
       - name: 发布启动器
         shell: pwsh
@@ -213,6 +239,14 @@ jobs:
           & $iscc 'installer\ClassSoftwareHub-Win7.iss' "/DDesktopVersion=${{ steps.ver.outputs.version }}"
           if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }
 
+          # 瘦包（不含运行时，自上游双轨包移植，2026-12-18）：负载在 dist/win7/app-slim，
+          # /DSlim=1 让 OutputSuffix 带上 -slim（见 .iss 顶部的双轨打包段）。
+          & $iscc 'installer\ClassSoftwareHub-Win7.iss' "/DDesktopVersion=${{ steps.ver.outputs.version }}" '/DPayloadDir=..\dist\win7\app-slim' '/DSlim=1'
+          if ($LASTEXITCODE -ne 0) { throw '瘦包安装包编译失败' }
+          if (-not (Test-Path -LiteralPath "dist/installer/ClassSoftwareHub-Setup-win7-dv${{ steps.ver.outputs.version }}-slim.exe")) {
+            throw '找不到瘦包安装包产物（-slim.exe）。'
+          }
+
       # ── 7. 留档（哪怕是手动跑、不发 Release 也拿得到产物）──
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
@@ -273,6 +307,7 @@ jobs:
             --version $v `
             --channel ${{ steps.ver.outputs.channel }} `
             --installer "dist/installer/ClassSoftwareHub-Setup-win7-dv$v.exe" `
+            --slim      "dist/installer/ClassSoftwareHub-Setup-win7-dv$v-slim.exe" `
             --portable  "dist/ClassSoftwareHub-Portable-win7-dv$v.zip" `
             --image     $img `
             --notes     "${{ steps.notes.outputs.path }}"

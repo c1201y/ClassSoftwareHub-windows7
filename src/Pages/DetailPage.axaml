@@ -104,6 +104,63 @@
                         <TextBlock x:Name="AppDescription" TextWrapping="Wrap" FontSize="14"
                                    LineHeight="27" Opacity="0.88" />
 
+                        <!-- 屏幕截图（2026-12-19 自上游 T32 移植）：横向一条、可翻页、点开看大图。
+                             没有预览图的应用整块隐藏，不留空标题。
+                             ⚠️ 原版 ScrollViewer.ViewChanged / SizeChanged → Avalonia ScrollChanged；
+                                原版 ChangeView() → ScrollViewer.Offset（SetCurrentValue 会绕过绑定）。 -->
+                        <StackPanel x:Name="PreviewSection" IsVisible="False" Margin="0,30,0,0" Spacing="10">
+                            <Grid>
+                                <TextBlock x:Name="PreviewTitle" FontSize="17" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Spacing="6"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PreviewCount" FontSize="12" Opacity="0.6"
+                                               VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <Button x:Name="PreviewPrevButton" Width="32" Height="32" Padding="0"
+                                            Click="PreviewPrev_Click" ToolTip.Tip="上一张">
+                                        <fa:FontIcon Glyph="&#xE76B;" FontSize="12" />
+                                    </Button>
+                                    <Button x:Name="PreviewNextButton" Width="32" Height="32" Padding="0"
+                                            Click="PreviewNext_Click" ToolTip.Tip="下一张">
+                                        <fa:FontIcon Glyph="&#xE76C;" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <Border Padding="12" CornerRadius="8"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <ScrollViewer x:Name="PreviewScroller"
+                                              HorizontalScrollBarVisibility="Auto"
+                                              VerticalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="PreviewStrip" Orientation="Horizontal" Spacing="12" />
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 分享（2026-12-19 自上游 T33 移植）：一条网页链接 + 二维码弹窗（复制链接 / 保存二维码）。
+                             固定指向主域网页，镜像域名不参与分享。 -->
+                        <Border x:Name="ShareCard" Classes="cshCard" Margin="0,30,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ShareTitle" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="ShareUrlText" FontSize="12" Opacity="0.6"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <Button x:Name="ShareButton" Grid.Column="1" Margin="16,0,0,0"
+                                        Height="34" Padding="16,0" VerticalAlignment="Center"
+                                        Click="Share_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <fa:FontIcon Glyph="&#xE72D;" FontSize="14" />
+                                        <TextBlock x:Name="ShareButtonText" FontSize="13" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+
                         <!-- 详细信息 -->
                         <TextBlock x:Name="InfoTitle" FontSize="17" FontWeight="SemiBold"
                                    Margin="0,54,0,6" />
@@ -307,5 +364,32 @@
                 </Grid>
             </Grid>
         </ScrollViewer>
+
+        <!-- 放大查看层（2026-12-19 自上游 T32 移植）：铺满整个页面，黑底是为了看清图片本身，不跟深浅色走。
+             ⚠️ 原版 Visibility → Avalonia IsVisible；FontIcon 在按钮内沿用 fa:FontIcon。 -->
+        <Grid x:Name="PreviewLightbox" IsVisible="False" Background="#E6000000">
+            <Image x:Name="PreviewLightboxImage" Margin="88,64,88,56"
+                   Stretch="Uniform" IsHitTestVisible="False" />
+            <Button x:Name="PreviewLightboxClose" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Margin="18" Width="40" Height="40" Padding="0" CornerRadius="20"
+                    Background="#99000000" Foreground="White"
+                    Click="PreviewLightboxClose_Click" ToolTip.Tip="关闭">
+                <fa:FontIcon Glyph="&#xE711;" FontSize="14" />
+            </Button>
+            <TextBlock x:Name="PreviewLightboxCount" HorizontalAlignment="Center" VerticalAlignment="Top"
+                       Margin="0,28,0,0" Foreground="White" FontSize="13" Opacity="0.8" />
+            <Button x:Name="PreviewLightboxPrev" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Margin="24,0,0,0" Width="40" Height="40" Padding="0" CornerRadius="20"
+                    Background="#99000000" Foreground="White"
+                    Click="PreviewLightboxPrev_Click" ToolTip.Tip="上一张">
+                <fa:FontIcon Glyph="&#xE76B;" FontSize="14" />
+            </Button>
+            <Button x:Name="PreviewLightboxNext" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Margin="0,0,24,0" Width="40" Height="40" Padding="0" CornerRadius="20"
+                    Background="#99000000" Foreground="White"
+                    Click="PreviewLightboxNext_Click" ToolTip.Tip="下一张">
+                <fa:FontIcon Glyph="&#xE76C;" FontSize="14" />
+            </Button>
+        </Grid>
     </Grid>
 </platform:PageBase>

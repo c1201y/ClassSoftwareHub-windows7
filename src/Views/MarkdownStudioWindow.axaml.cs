@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using ClassSoftwareHub.Desktop.Core;
 using ClassSoftwareHub.Desktop.Platform;
@@ -72,6 +73,9 @@ public sealed partial class MarkdownStudioWindow : Window
     private string _lastChrome = "";
     private ViewMode _viewMode = ViewMode.Edit;
 
+    /// <summary>缺 WebView2 的提示只弹一次（每次进预览都弹会烦人）。</summary>
+    private bool _runtimePrompted;
+
     /// <summary>只保留两档：编辑与预览互斥。⛔ 别再引入「分栏」。</summary>
     private enum ViewMode { Edit, Preview }
 
@@ -95,17 +99,13 @@ public sealed partial class MarkdownStudioWindow : Window
     {
         try
         {
-            var created = false;
-            if (_instance is null)
-            {
-                _instance = new MarkdownStudioWindow();
-                created = true;
-            }
-
-            var win = _instance;
+            var win = _instance ??= new MarkdownStudioWindow();
             ((Window)win).Show();     // 实例 Show() 与静态 Show() 同名遮蔽（PORTING.md §5.2）
             win.Activate();
-            if (!created) win.Adopt(text, path);   // 新建实例的 Adopt 由 SetEditorText 完成
+
+            // ⚠️ 对齐上游 dv1.2.5（上游 ShowCore 无条件 Adopt）：新建实例也要接住传进来的 text / path ——
+            //    旧版写成「只有 !created 才 Adopt」，首次从工具页 / 右键菜单带内容打开时内容会被丢掉。
+            win.Adopt(text, path);
 
             AppLog.Step("markdown", "Markdown 工作台已打开");
         }
@@ -170,6 +170,8 @@ public sealed partial class MarkdownStudioWindow : Window
             if (!WebViewRuntimeService.IsRuntimeInstalled())
             {
                 AppLog.Warn("markdown", "WebView2 运行时不可用，预览无法启动");
+                // 2026-12 对齐上游 dv1.2.5（C4）：不再静默空白 —— 给明确提示与退路。
+                await PromptRuntimeMissingAsync();
                 return;
             }
 
@@ -183,19 +185,31 @@ public sealed partial class MarkdownStudioWindow : Window
             if (hwnd == IntPtr.Zero)
             {
                 AppLog.Warn("markdown", "窗口句柄未就绪，预览未启动");
+                ShowPreviewPlaceholder("预览未能启动：窗口句柄未就绪。可切换回「编辑」，或改用旧写作页。");
                 return;
             }
 
-            var host = await WebSheetHost.CreateAsync(hwnd, App.WebRuntime);
+            // 拖放：预览区是独立子窗口，默认会把拖入的文件吞掉 ——
+            // 关掉它的外部拖放，事件才会冒泡到根 Grid 的 Root_Drop（工作台整窗可拖入打开）。
+            var host = await WebSheetHost.CreateAsync(hwnd, App.WebRuntime, allowExternalDrop: false);
             if (host is null)
             {
+                // 运行时检测是通过的（上面那关过了），这里失败多半是宿主建不出来 ——
+                // 仍给一句可读的说明而不是空白，但不重复弹「缺运行时」的对话框（那会误导）。
                 AppLog.Warn("markdown", "预览宿主创建失败");
+                ShowPreviewPlaceholder("预览未能启动：网页预览宿主创建失败。可切换回「编辑」，或改用旧写作页。");
                 return;
             }
             _preview = host;
+            // 有真的预览了，撤掉占位说明（否则它会被子窗口盖在下面，缩窗时露出来）。
+            PreviewHost.Child = null;
 
             var core = host.Core;
-            if (core is null) return;
+            if (core is null)
+            {
+                ShowPreviewPlaceholder("预览未能启动：网页内核未就绪。可切换回「编辑」，或改用旧写作页。");
+                return;
+            }
             _core = core;
 
             RemapDocumentFolder(core);
@@ -222,6 +236,45 @@ public sealed partial class MarkdownStudioWindow : Window
         catch (Exception ex)
         {
             AppLog.Exception("markdown", ex, "初始化预览");
+        }
+    }
+
+    /// <summary>
+    /// 缺 WebView2 运行时（或预览宿主起不来）时的明确提示（2026-12 对齐上游 dv1.2.5，报告 C4）：
+    /// 不再静默空白 —— 「安装 WebView2」跳下载页，「打开旧写作页」走 MarkdownWindow（不依赖运行时）。
+    /// 同一个窗口只弹一次，避免每次切预览都来一遍。
+    /// </summary>
+    private async Task PromptRuntimeMissingAsync()
+    {
+        // 预览区先放一句说明，弹窗被取消后也不会是一片空白。
+        ShowPreviewPlaceholder("预览需要 WebView2 运行时（Microsoft Edge 内核组件，免费）。\n" +
+                               "可安装后重试，或改用旧写作页；编辑与导出不受影响。");
+
+        if (_runtimePrompted) return;
+        _runtimePrompted = true;
+
+        await WebSheetHost.ShowWebView2MissingAsync(this);
+    }
+
+    /// <summary>预览区占位说明：WebView 子窗口不可用时，把原因写在 PreviewHost 里，别留一片空白。</summary>
+    private void ShowPreviewPlaceholder(string message)
+    {
+        try
+        {
+            PreviewHost.Child = new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13.5,
+                Opacity = 0.75,
+                Margin = new Thickness(24, 24, 24, 24),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                Foreground = ThemeBrush.Get(Root, "TextFillColorSecondaryBrush"),
+            };
+        }
+        catch
+        {
+            // 占位画不出来也不影响主流程
         }
     }
 
@@ -621,6 +674,60 @@ public sealed partial class MarkdownStudioWindow : Window
         catch (Exception ex)
         {
             AppLog.Warn("markdown", "打开文件失败：" + ex.Message);
+        }
+    }
+
+    // ── 拖放打开（自上游 dv1.2.5 移植，上游 MarkdownStudioWindow.xaml.cs:129-131,789-805）──
+
+    /// <summary>拖入的文件是不是本工具认的文稿类型（与「打开」对话框同一口径）。</summary>
+    private static bool IsMarkdownPath(string path)
+    {
+        var ext = Path.GetExtension(path);
+        return ext.Equals(".md", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".markdown", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Root_DragOver(object? sender, DragEventArgs e)
+    {
+        // Avalonia 11：e.Data.GetFiles() 直接给 IStorageItem 列表（上游是 DataView + StorageItems）。
+        var files = e.Data.GetFiles();
+        if (files is null) return;
+
+        foreach (var item in files)
+        {
+            if (item.TryGetLocalPath() is { } path && IsMarkdownPath(path))
+            {
+                e.DragEffects = DragDropEffects.Copy;
+                return;
+            }
+        }
+
+        // 不认的类型：不给 Copy 光标，Drop 里也就不会真正去读。
+        e.DragEffects = DragDropEffects.None;
+    }
+
+    private async void Root_Drop(object? sender, DragEventArgs e)
+    {
+        try
+        {
+            var files = e.Data.GetFiles();
+            if (files is null) return;
+
+            foreach (var item in files)
+            {
+                var path = item.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path) || !IsMarkdownPath(path!)) continue;
+
+                await OpenPathAsync(path!);
+                return;
+            }
+
+            AppLog.Warn("markdown", "拖放的第一个文件不是 Markdown 文稿，已忽略");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("markdown", "拖放打开失败：" + ex.Message);
         }
     }
 

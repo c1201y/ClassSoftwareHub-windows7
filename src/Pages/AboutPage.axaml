@@ -38,7 +38,8 @@
                                     Description="班级电教委员的装机与课堂工具集"
                                     IsActionIconVisible="False">
                     <views:SettingsCard.HeaderIcon>
-                        <fa:FontIcon Glyph="&#xE71D;" />
+                        <!-- 自上游 1.2.5：应用信息卡改用软件自己的真实图标（内嵌 AppIcon-512.png）。 -->
+                        <Image x:Name="AppIcon" Width="20" Height="20" Stretch="Uniform" />
                     </views:SettingsCard.HeaderIcon>
                     <TextBlock x:Name="VersionText" VerticalAlignment="Center" Opacity="0.7" />
                 </views:SettingsCard>
@@ -60,19 +61,25 @@
                     <views:SettingsCard.Description>
                         <TextBlock x:Name="CopyrightText" TextWrapping="Wrap" FontSize="12" />
                     </views:SettingsCard.Description>
+                    <!-- 自上游 1.2.5：版权卡内补「开源许可」「隐私政策」两颗链接。 -->
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <HyperlinkButton Content="开源许可" Padding="6,0" Click="OpenLicenseText_Click" />
+                        <HyperlinkButton Content="隐私政策" Padding="6,0" Click="OpenPrivacy_Click" />
+                    </StackPanel>
                 </views:SettingsCard>
 
+                <!-- 自上游 1.2.5：补作者主页 / 加入群聊，六颗纯文字链接（约 450 DIP，窄窗仍在卡内）。
+                     「文档站点」与「文档站」命名重复已理顺：只留「文档站」（docs.classsoftwarehub.cn），
+                     「官网」指向正式站点（ShellConfig.SiteUrl）。 -->
                 <views:SettingsCard Header="常用链接" IsActionIconVisible="False">
                     <views:SettingsCard.HeaderIcon>
                         <fa:FontIcon Glyph="&#xE774;" />
                     </views:SettingsCard.HeaderIcon>
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <HyperlinkButton Content="项目仓库" Padding="6,0" Click="OpenRepo_Click" />
-                        <HyperlinkButton Content="文档站点" Padding="6,0" Click="OpenSite_Click" />
+                        <HyperlinkButton Content="作者主页" Padding="6,0" Click="OpenAuthor_Click" />
+                        <HyperlinkButton Content="加入群聊" Padding="6,0" Click="OpenGroup_Click" />
                         <HyperlinkButton Content="赞助作者" Padding="6,0" Click="OpenSponsor_Click" />
-                        <!-- 2026-12-06（自上游 dv1.2.3-insider1.5 移植）加官网与文档站。
-                             ⚠️ 本地已有「文档站点」（ShellConfig.SiteUrl，即官网域名），上游的
-                             「官网」链接与其指向相近，按上游原样一并搬入，暂不合并。 -->
                         <HyperlinkButton Content="官网" Padding="6,0" Click="OpenOfficialSite_Click" />
                         <HyperlinkButton Content="文档站" Padding="6,0" Click="OpenDocsSite_Click" />
                     </StackPanel>

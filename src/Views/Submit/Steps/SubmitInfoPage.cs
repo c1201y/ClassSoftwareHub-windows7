@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -19,9 +20,9 @@ namespace ClassSoftwareHub.Desktop.Views.Submit.Steps;
 /// </para>
 ///
 /// <para>
-/// ⚠️ 移植说明：图标上传（OSS 直传）这一版**只保留链接输入**。
-/// 上游那套要压缩、上传并回填只读地址，涉及 <see cref="OssUpload"/> 的进度回调与
-/// 上传期间的控件锁；等向导整体跑通后再单独接，避免把两类问题混在一起排查。
+/// ⚠️ 移植说明：图标上传（OSS 直传）原版只保留链接输入；2026-12-18 对齐上游 dv1.2.5 补齐：
+/// 8 MB 预检（<see cref="OssUpload.IconInputMaxBytes"/>）→ <see cref="IconResize.ShrinkToTempAsync"/>
+/// 压缩（压不动就用原图）→ 上传并回填只读的 <c>/api/icon?k=…</c>。按上游口径图标上传无取消。
 /// </para>
 /// </summary>
 public sealed partial class SubmitInfoPage : UserControl, ISubmitStep
@@ -250,16 +251,39 @@ public sealed partial class SubmitInfoPage : UserControl, ISubmitStep
 
             if (path is null) return;
 
-            await SubmitUpload.UploadAsync(
-                this, path, OssPurpose.Icon, uploadButton, bar, hint,
-                result =>
+            // 8 MB 预检（自上游 dv1.2.5 对齐，V16）：再大就不值得解码了，直接提示换图。
+            long size = 0;
+            try { size = new FileInfo(path).Length; } catch { /* 拿不到大小就照常往下走 */ }
+            if (size > OssUpload.IconInputMaxBytes)
+            {
+                hint.IsVisible = true;
+                hint.Text = $"这张图有 {SubmitUpload.HumanSize(size)}，请换一张小一些的"
+                            + $"（上限 {SubmitUpload.HumanSize(OssUpload.IconInputMaxBytes)}）。";
+                return;
+            }
+
+            // 缩不了（不是图片 / 编解码器不认 / 压完更大）就用原文件 —— 压缩只是优化，不是门槛
+            var shrunken = await IconResize.ShrinkToTempAsync(path);
+            try
+            {
+                await SubmitUpload.UploadAsync(
+                    this, shrunken ?? path, OssPurpose.Icon, uploadButton, bar, hint,
+                    result =>
+                    {
+                        _draft.Icon = result.Url;
+                        _iconBox.Text = result.Url;
+                        _iconBox.IsReadOnly = true;      // 键是服务端生成的，手改即失效
+                        RefreshIconPreview();
+                        ClearError();
+                    });
+            }
+            finally
+            {
+                if (shrunken is not null)
                 {
-                    _draft.Icon = result.Url;
-                    _iconBox.Text = result.Url;
-                    _iconBox.IsReadOnly = true;      // 键是服务端生成的，手改即失效
-                    RefreshIconPreview();
-                    ClearError();
-                });
+                    try { File.Delete(shrunken); } catch { /* 删不掉就留给系统清临时目录 */ }
+                }
+            }
         };
 
         RefreshIconPreview();

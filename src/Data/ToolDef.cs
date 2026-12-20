@@ -19,6 +19,13 @@ public sealed class ToolDef
     public Type? Page { get; init; }
 
     /// <summary>
+    /// 独立窗口型工具（自上游 dv1.2.5-insider1.1 的 <c>ToolDef.WindowType</c>，2026-12-19）：
+    /// 非空 = 这个工具不开页面、只开独立窗口；导航/工具索引/搜索进入时只 Show 窗口，不切换当前页。
+    /// Markdown 工具指向 <see cref="Views.MarkdownStudioWindow"/>（上游从 1.2.5 起默认开工作台）。
+    /// </summary>
+    public Type? WindowType { get; init; }
+
+    /// <summary>
     /// 网页版工具包的 id。空 = 这个工具没有 Web 版，永远走 <see cref="Page"/>。
     /// <para>
     /// 填了它只是「有这个可能」：真正走不走 Web 由 <see cref="Services.ToolCarrier"/> 现场判定
@@ -119,6 +126,9 @@ public enum ToolGroup
     /// <summary>课堂上用的：抽号、计时、时钟、学科工具等。</summary>
     Classroom,
 
+    /// <summary>实用工具（自上游 1.2.5 移植）：二维码、Markdown、图片取色这类与课堂/系统维护都不强相关的小工具。</summary>
+    Utility,
+
     /// <summary>系统维护类：磁盘、关机、校验、取色等。</summary>
     System,
 }
@@ -137,7 +147,7 @@ public static class ToolCatalog
         {
             Id = "image-color", Name = "图片取色",
             Desc = "导入图片后自动提取一组柔和的配色（种子色 + 7 档明暗变体），单击色块即可复制。",
-            Glyph = "\uE790", Page = typeof(ImageColorToolPage), Group = ToolGroup.System
+            Glyph = "\uE790", Page = typeof(ImageColorToolPage), Group = ToolGroup.Utility
         },
         new ToolDef
         {
@@ -234,7 +244,7 @@ public static class ToolCatalog
         {
             Id = "qrcode", Name = "二维码分享",
             Desc = "把链接或本机文件生成二维码，手机扫码即可打开或下载；地址到期自动失效。",
-            Glyph = "\uE8B7", Page = typeof(QrCodeToolPage), Group = ToolGroup.System
+            Glyph = "\uE8FE", Page = typeof(QrCodeToolPage), Group = ToolGroup.Utility
         },
         // .NET 环境（2026-12-05 自 Win10 版移植）：列出本机运行时/SDK 的安装情况，缺的旧的从微软官方源补装。
         // ⚠️ Win7 只能装到 .NET 6，装更高版本会失败 —— 那是系统限制，页面照实显示失败原因。
@@ -367,10 +377,14 @@ public static class ToolCatalog
         new ToolDef
         {
             Id = "markdown", Name = "Markdown 工具",
-            Desc = "编辑与预览左右并排，支持标题、列表、表格与图片；可打开本地文件，导出文本、网页或 PDF。",
+            Desc = "编辑与预览分档切换的独立工作台，支持表格、任务列表与图片；可导出文本、网页或 PDF。",
             // E70F = 编辑（CshSymbols 有映射）
             Glyph = "\uE70F", Page = typeof(MarkdownToolPage),
-            Group = ToolGroup.Classroom
+            // 自上游 dv1.2.5-insider1.1 对齐（2026-12-19）：默认入口改成独立工作台（工具即窗口）；
+            // 壳内旧工具页保留作退路（深链仍可达）。
+            WindowType = typeof(ClassSoftwareHub.Desktop.Views.MarkdownStudioWindow),
+            // 自上游 1.2.5 起归「实用工具」
+            Group = ToolGroup.Utility
         },
         // 白板专杀 / AppData 管理 / 系统修复（自上游 1.8 从「实验性功能」转正进系统工具）：
         // 导航子项与索引页卡片都由这张表驱动，NavigateTagCore 里原来的三个 case 已删（按 Id 反查即可）。
@@ -382,6 +396,17 @@ public static class ToolCatalog
             Group = ToolGroup.System,
             Desc = "到点结束希沃白板5 后台滞留的残留进程。只认白板家族（EasiNote*），不碰集控端与更新组件。",
             Glyph = "\uEA99", Page = typeof(ClassSoftwareHub.Desktop.Pages.EasiNoteGuardPage)
+        },
+        // 程序专杀（自上游 1.2.5 转正）：原「实验性功能」下唯一一项，验收通过后并入系统工具。
+        // 图标取 E711（叉），与「系统功能」的 E7E8 区分开，导航内无第二处使用。
+        // ⚠️ 与白板专杀各存各的配置、各跑各的定时器（Nick 明确要求白板独立）。
+        new ToolDef
+        {
+            Id = "procguard", Name = "程序专杀",
+            Group = ToolGroup.System,
+            Desc = "为指定程序设定结束时间点，到点结束其后驻留的进程；每个程序独立配置时间点与开关，"
+                   + "存在可见窗口时可选择跳过。",
+            Glyph = "\uE711", Page = typeof(ClassSoftwareHub.Desktop.Pages.ProcessGuardPage)
         },
         new ToolDef
         {

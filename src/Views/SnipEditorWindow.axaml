@@ -139,19 +139,19 @@
             <Button x:Name="BtCopy" Click="Copy_Click" Padding="9,7" ToolTip.Tip="复制到剪贴板">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                     <fa:FontIcon Glyph="&#xE8C8;" FontSize="15" />
-                    <TextBlock Text="复制" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TxtCopy" Text="复制" FontSize="12.5" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
             <Button x:Name="BtSave" Click="Save_Click" Padding="9,7" ToolTip.Tip="保存到本地">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                     <fa:FontIcon Glyph="&#xE74E;" FontSize="15" />
-                    <TextBlock Text="保存" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TxtSave" Text="保存" FontSize="12.5" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
             <Button x:Name="BtPin" Click="Pin_Click" Padding="9,7" ToolTip.Tip="钉在屏幕上（1:1，可拖动边框缩放）">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                     <fa:FontIcon Glyph="&#xE718;" FontSize="15" />
-                    <TextBlock Text="钉图" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TxtPin" Text="钉图" FontSize="12.5" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
 

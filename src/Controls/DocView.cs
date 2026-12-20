@@ -226,16 +226,30 @@ public sealed class DocView : UserControl
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var marker = new TextBlock
-            {
-                Text = item.Marker,
-                FontSize = 15,
-                LineHeight = 27,
-                MinWidth = 14,
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Top,
-                Opacity = 0.7,
-            };
+            // 任务列表项画勾选框，普通项画符号。两者都钉在第一行的高度上，
+            // 否则多行内容会把这个符号顶到整块的垂直中间去。
+            // ⚠️ 移植：原版 FontIcon（Segoe Fluent Icons 的 E73A / E739）→ Avalonia 下同样用
+            //    FluentAvalonia 的 FontIcon；字形码 E73A = CheckboxChecked，E739 = CheckboxUnchecked。
+            Control marker = item.Checked is bool done
+                ? new FluentAvalonia.UI.Controls.FontIcon
+                {
+                    Glyph = done ? "\uE73A" : "\uE739",
+                    FontSize = 14,
+                    MinWidth = 14,
+                    Margin = new Thickness(0, 5, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Opacity = done ? 0.85 : 0.5,
+                }
+                : new TextBlock
+                {
+                    Text = item.Marker,
+                    FontSize = 15,
+                    LineHeight = 27,
+                    MinWidth = 14,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Opacity = 0.7,
+                };
 
             var content = BuildText(item.Runs, bottomMargin: 0);
 
@@ -451,18 +465,20 @@ public sealed class DocView : UserControl
 
     private static async Task LoadImageAsync(DocImageBlock block, Image image, StackPanel panel)
     {
-        var bitmap = await ReadBitmapAsync(block);
+        var (bitmap, failure) = await ReadBitmapAsync(block);
         if (bitmap is null)
         {
             panel.Children.Clear();
-            panel.Children.Add(Notice(block.Alt.Length > 0 ? $"图片无法显示：{block.Alt}" : "图片无法显示"));
+            panel.Children.Add(Notice(failure
+                ?? (block.Alt.Length > 0 ? $"图片无法显示：{block.Alt}" : "图片无法显示")));
             return;
         }
 
         image.Source = bitmap;
     }
 
-    private static async Task<Bitmap?> ReadBitmapAsync(DocImageBlock block)
+    /// <summary>读一张图；<c>Failure</c> 是失败时给用户看的一句话（超限单独说明）。</summary>
+    private static async Task<(Bitmap? Bitmap, string? Failure)> ReadBitmapAsync(DocImageBlock block)
     {
         try
         {
@@ -473,7 +489,24 @@ public sealed class DocView : UserControl
                 if (block.Source.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                     || block.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
-                    data = await Http.GetByteArrayAsync(block.Source);
+                    // ⚠️ 远程图片 8 MB 上限（自上游 dv1.2.5-insider1.1 移植）：
+                    //    原版直接 GetByteArrayAsync 整包进内存，超大图会顶爆内存；
+                    //    这里先看 Content-Length，再边读边数，超限就不往下读、直接放弃这张图。
+                    using var resp = await Http.GetAsync(block.Source, HttpCompletionOption.ResponseHeadersRead);
+                    if (!resp.IsSuccessStatusCode) return (null, null);
+                    if (resp.Content.Headers.ContentLength is { } len && len > 8L * 1024 * 1024)
+                        return (null, "图片超过 8 MB，未显示。");
+                    using var raw = await resp.Content.ReadAsStreamAsync();
+                    using var ms = new MemoryStream();
+                    var buf = new byte[1 << 16];
+                    int got;
+                    while ((got = await raw.ReadAsync(buf, 0, buf.Length)) > 0)
+                    {
+                        if (ms.Length + got > 8L * 1024 * 1024)
+                            return (null, "图片超过 8 MB，未显示。");
+                        ms.Write(buf, 0, got);
+                    }
+                    data = ms.ToArray();
                 }
                 else if (File.Exists(block.Source))
                 {
@@ -481,17 +514,17 @@ public sealed class DocView : UserControl
                 }
             }
 
-            if (data is null || data.Length == 0) return null;
+            if (data is null || data.Length == 0) return (null, null);
 
             // WinUI 的 InMemoryRandomAccessStream + BitmapImage.SetSourceAsync → Avalonia 直接吃 Stream。
             // ⚠️ 流不能 using 掉就完：Avalonia 的 Bitmap 在构造时就解完码，这里 nonetheless 保留引用，
             //    交给 GC —— Bitmap 持有它的话提前 Dispose 会崩。
-            return new Bitmap(new MemoryStream(data, writable: false));
+            return (new Bitmap(new MemoryStream(data, writable: false)), null);
         }
         catch (Exception ex)
         {
             AppLog.Warn("docs", "图片读取失败：" + ex.Message);
-            return null;
+            return (null, null);
         }
     }
 
@@ -591,6 +624,21 @@ public sealed class DocView : UserControl
                     if (run.Bold) button.FontWeight = FontWeight.SemiBold;
                     if (run.Italic) button.FontStyle = FontStyle.Italic;
                     if (run.Code) button.FontFamily = Monospace;
+                    // ⚠️ Avalonia 的 HyperlinkButton / Button 没有 TextDecorations 属性（只有 TextBlock 与
+                    //    Inline 有，见 Avalonia.Controls.xml）→ 删除线的链接文字改用 TextBlock 当 Content。
+                    if (run.Strike)
+                    {
+                        var linkText = new TextBlock
+                        {
+                            Text = pieces[i],
+                            FontSize = fontSize,
+                            TextDecorations = TextDecorations.Strikethrough,
+                        };
+                        if (run.Bold) linkText.FontWeight = FontWeight.SemiBold;
+                        if (run.Italic) linkText.FontStyle = FontStyle.Italic;
+                        if (run.Code) linkText.FontFamily = Monospace;
+                        button.Content = linkText;
+                    }
 
                     button.Click += (_, _) => { _ = DocLinks.OpenAsync(link); };
                     inlines.Add(new InlineUIContainer { Child = button });
@@ -609,6 +657,7 @@ public sealed class DocView : UserControl
         if (style.Bold) run.FontWeight = FontWeight.SemiBold;
         if (style.Italic) run.FontStyle = FontStyle.Italic;
         if (style.Code) run.FontFamily = Monospace;
+        if (style.Strike) run.TextDecorations = TextDecorations.Strikethrough;
     }
 
     private static TextBlock Notice(string text) => new()

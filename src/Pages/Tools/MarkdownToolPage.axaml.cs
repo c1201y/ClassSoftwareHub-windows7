@@ -866,9 +866,10 @@ public sealed partial class MarkdownToolPage : PageBase
         if (!force && string.Equals(text, _renderedText, StringComparison.Ordinal)) return;
         _renderedText = text;
 
-        // 预览字号跟随编辑字号（照上游语义：两边正文同一把尺）
+        // 预览字号跟随编辑字号（照上游语义：两边正文同一把尺）。
+        // baseDirectory 交给 MarkdownText：相对路径的独占图片按文档目录补全，与沉浸窗同一口径。
         MarkdownText.Apply(Preview, text, ThemeBrush.Get(this, "TextFillColorPrimaryBrush"),
-            fontSize: _fontSize, lineHeight: Math.Round(_fontSize * 1.85));
+            fontSize: _fontSize, lineHeight: Math.Round(_fontSize * 1.85), baseDirectory: BaseDirectory);
     }
 
     // ══════════ 沉浸模式 ══════════

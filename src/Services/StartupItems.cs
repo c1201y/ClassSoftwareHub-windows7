@@ -390,6 +390,11 @@ public static class StartupItems
             await File.WriteAllTextAsync(manifest,
                 JsonSerializer.Serialize(new AdminTask(src.Id, name, enabled), AdminJson), ct);
 
+            // 签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）：
+            // 普通权限下别的进程能在「写清单 → 点 UAC」之间把清单换掉，签名让助手侧（App 的 4 个入口）
+            // 能识别这份清单是不是刚由本进程写的。⛔ 换成 .target 里的只读句柄那套是另一道闸，别混。
+            ElevationGuard.Sign(manifest);
+
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe))
             {
@@ -460,6 +465,15 @@ public static class StartupItems
         if (!IsOwnManifest(manifestPath, ManifestDir, "admin-task.json"))
         {
             AppLog.Warning("startupitem", $"提权清单被拒绝｜原因=清单不在约定目录内或文件名不符｜清单={manifestPath}");
+            return;
+        }
+
+        // 第二道闸：签名 + 10 分钟时效（2026-12-19 对齐上游 security hardening）。
+        // ⚠️ App.axaml.cs 的提权入口也各有一条同样的 Verify（由 lead 接线）；这里再验一次是纵深防御：
+        //    上面的目录/文件名闸只保证「来源位置」，签名保证「这份内容确实是刚由本进程写的、没被换过」。
+        if (!ElevationGuard.Verify(manifestPath, out var sigReason))
+        {
+            AppLog.Warning("startupitem", $"提权清单被拒绝｜原因={sigReason}｜清单={manifestPath}");
             return;
         }
 

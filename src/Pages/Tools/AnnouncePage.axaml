@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:platform="using:ClassSoftwareHub.Desktop.Platform"
     xmlns:local="using:ClassSoftwareHub.Desktop.Pages.Tools"
+    xmlns:views="using:ClassSoftwareHub.Desktop.Views"
     xmlns:fa="using:FluentAvalonia.UI.Controls">
 
     <!--
@@ -112,9 +113,17 @@
                                     </DropDownButton>
                                 </StackPanel>
                             </Grid>
-                            <TextBlock x:Name="PairCodeText" Text="000000" FontSize="32" FontWeight="Bold"
-                                       HorizontalAlignment="Left" LetterSpacing="6"
-                                       Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                            <!-- 配对码默认遮盖（对齐上游 dv1.2.5-insider1.1 表2-1）：教室里屏幕常亮，
+                                 明文码挂在那儿等于随手可得。星号个数跟着真实码长度走。
+                                 「显示」按钮贴在码右侧，点一下才明文，再点收回。 -->
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock x:Name="PairCodeText" Text="******" FontSize="32" FontWeight="Bold"
+                                           HorizontalAlignment="Left" LetterSpacing="6" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                <Button x:Name="RevealCodeButton" Content="显示" Click="RevealCode_Click"
+                                        VerticalAlignment="Center" Padding="12,4"
+                                        ToolTip.Tip="显示本机配对码" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -197,6 +206,13 @@
                                        Text="还没有电脑保存过本机配对码。" />
                         </StackPanel>
                     </Border>
+
+                    <!-- 喊话记录（对齐上游 dv1.2.5-insider1.1 表2-1）：页面卡片只留说明 + 按钮，
+                         结果放在弹窗里看；只记「收到」，预览不记。 -->
+                    <views:SettingsCard Header="喊话记录"
+                                        Description="记录收到过的喊话，最多保留 200 条。">
+                        <Button Content="查看" Click="ShowHistory_Click" VerticalAlignment="Center" />
+                    </views:SettingsCard>
 
                     <Border Classes="cshCard">
                         <StackPanel>

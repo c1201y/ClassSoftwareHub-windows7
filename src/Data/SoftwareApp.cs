@@ -148,6 +148,17 @@ public sealed class SoftwareApp : System.ComponentModel.INotifyPropertyChanged
 
     public string Notice { get; set; } = "";
     public string Store { get; set; } = "";
+
+    /// <summary>
+    /// 本站托管的预览图地址（最多 5 张，形如 /api/preview?k=…；2026-12-19 对齐上游 Data/SoftwareApp.cs:149 / T32）。
+    /// 服务端下发 <c>previews</c> 数组；由 <c>Core/ContentStore.LoadApps</c> 解析并按 http(s) 过滤、去重、截到 5 张。
+    /// ⚠️ 解析在范围外的 ContentStore 里，需由 lead 接线（见回复）；本字段只负责承载。
+    /// </summary>
+    public List<string> Previews { get; set; } = new();
+
+    /// <summary>有没有可用预览图（详情页截图整块的开关；没有就整块隐藏，不留空标题）。</summary>
+    public bool HasPreviews => Previews.Count > 0;
+
     public List<DownloadItem> Downloads { get; set; } = new();
 
     /// <summary>

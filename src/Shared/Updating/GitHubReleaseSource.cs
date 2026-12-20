@@ -259,7 +259,16 @@ public sealed class GitHubReleaseSource : IUpdateSource
         if (!name.Contains("-slim", StringComparison.OrdinalIgnoreCase)) return 1;
 
         // 瘦包本身排前面；本机装不了就排后面（等于放弃它，选完整包）。
-        return SlimPackageGate.CanRunSlim() ? 0 : 2;
+        // 原因写进日志：用户反馈「怎么老是下完整包」时，一眼就能看出是缺 .NET 6 还是缺 VC++。
+        // 自上游 main 口径（2026-12-18）：SlimRank 走 Explain() 并记原因。
+        var decision = SlimPackageGate.Explain();
+        if (!decision.Ready)
+        {
+            AppLog.Info("update", "放弃瘦包：" + decision.Reason);
+            return 2;
+        }
+
+        return 0;
     }
 
     /// <summary>找 MD5：同名的 &lt;安装包&gt;.md5，或常见的校验文件里的一行。</summary>

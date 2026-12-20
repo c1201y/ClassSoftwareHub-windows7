@@ -209,6 +209,7 @@ public static class AutoShutdown
     private const int MaxDelaySeconds = AutoShutdownConfig.MaxDelaySeconds;
 
     private static DispatcherTimer? _timer;
+    private static int _ticking;
 
     /// <summary>「日期 + 星期 + 第几个点」记账，同一次只跑一遍（20 秒一发，同一分钟会 tick 好几次）。</summary>
     private static readonly HashSet<string> _fired = new();
@@ -223,7 +224,18 @@ public static class AutoShutdown
             {
                 Interval = TimeSpan.FromSeconds(TickSeconds),
             };
-            _timer.Tick += (_, _) => Tick();
+            // 防重入 + 把检查移出 UI 线程（自上游 dv1.2.5 对齐，T34）：
+            // 上一轮还没跑完（读配置 / 起 shutdown.exe 卡住）时下一次 Tick 直接跳过，
+            // 不让同一分钟被并发执行两遍；重活在后台线程跑，UI 不卡。
+            _timer.Tick += (_, _) =>
+            {
+                if (System.Threading.Interlocked.Exchange(ref _ticking, 1) != 0) return;
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { Tick(); }
+                    finally { System.Threading.Interlocked.Exchange(ref _ticking, 0); }
+                });
+            };
             _timer.Start();
             Log($"自动关机巡检已启动（每 {TickSeconds} 秒看一次表）");
         }

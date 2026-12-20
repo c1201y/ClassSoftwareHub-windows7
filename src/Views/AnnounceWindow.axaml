@@ -22,7 +22,7 @@
                     VerticalAlignment="Top" Margin="48,42,0,0" Spacing="14" Opacity="0">
             <Border x:Name="AccentBar" Width="6" Height="26" CornerRadius="3"
                     Background="#FF0078D4" VerticalAlignment="Center" />
-            <fa:FontIcon x:Name="AccentIcon" Glyph="&#xE720;" FontSize="22"
+            <fa:FontIcon x:Name="AccentIcon" Glyph="&#xE720;" FontSize="17"
                          Foreground="#FF0078D4" VerticalAlignment="Center" />
             <TextBlock Text="教室喊话" FontSize="20" FontWeight="SemiBold"
                        Foreground="#FFF2F4F7" VerticalAlignment="Center" />
@@ -55,9 +55,15 @@
                        FontFamily="avares://ClassSoftwareHub/Assets/Fonts/HarmonyOS_Sans_SC_Light.ttf#HarmonyOS Sans SC" />
         </StackPanel>
 
-        <!-- 底部：倒计时文字 + 进度条 -->
+        <!-- 底部：固定到桌面 + 倒计时文字 + 进度条 -->
         <StackPanel x:Name="Footer" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                     Margin="0,0,0,44" Spacing="12" Opacity="0">
+            <!-- 固定到桌面（对齐上游 dv1.2.5-insider1.1）：把当前这条喊话钉成桌面便签，全屏窗照常淡出关掉 -->
+            <Button x:Name="PinToDesktopButton" Content="固定到桌面" Click="PinToDesktop_Click"
+                    HorizontalAlignment="Center" MinWidth="116" Padding="18,7"
+                    FontSize="14" Foreground="#E6F2F4F7"
+                    Background="#26FFFFFF" BorderThickness="0" CornerRadius="9"
+                    ToolTip.Tip="把这条喊话留在桌面右上角" />
             <TextBlock x:Name="CountText" TextAlignment="Center" FontSize="14"
                        Foreground="#8CF2F4F7"
                        FontFamily="avares://ClassSoftwareHub/Assets/Fonts/HarmonyOS_Sans_SC_Light.ttf#HarmonyOS Sans SC" />

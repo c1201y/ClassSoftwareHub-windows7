@@ -512,7 +512,7 @@ public sealed class AiChatService
         // ⚠️ 移植：上游用 C# 11 的原始字符串（$"""..."""），net6 + LangVersion 10 不支持 ⇒
         //    改成逐字字符串（@"..."）拼接；换行与缩进语义保持与上游一致。
         var toolLine = hasTools
-            ? "- 需要更细的数据时（磁盘明细、已装软件清单、开机启动项等），可以调用工具查询。\n- 可以检索站内软件库，帮用户挑选软件。\n- 应用内有「文档库」教程文章：用户问到具体操作步骤时，可以先用 list_documents 找、再用 read_document 读正文，转述时注明文章标题。"
+            ? "- 需要更细的数据时（磁盘明细、已装软件清单、开机启动项等），可以调用工具查询。\n- 可以检索站内软件库，帮用户挑选软件。\n- 应用内有「电教指南库」教程文章：用户问到具体操作步骤时，可以先用 list_documents 找、再用 read_document 读正文，转述时注明文章标题。"
             : "- ⛔ 工具当前没有启用：不要声称要调用工具，不要输出任何 `<tool_call>`、XML 或 JSON 形式的调用语句，也不要描述你打算怎么调用。本机数据只有下面这一份，缺什么就直说没有。\n- ⛔ 无法联网检索、无法打开网页。";
 
         // 需求 27：只有 suggest_actions 真的在工具清单里时才提它 ——
@@ -769,7 +769,7 @@ public sealed class AiChatService
         "search_software_library" => "正在检索软件库",
         "list_installed_apps" => "正在核对已安装的软件",
         "list_startup_items" => "正在读取开机启动项",
-        "list_documents" => "正在浏览文档库",
+        "list_documents" => "正在浏览电教指南库",
         "read_document" => "正在阅读文档正文",
         _ => "正在处理",
     };
@@ -782,7 +782,7 @@ public sealed class AiChatService
         "search_software_library" => "已检索软件库",
         "list_installed_apps" => "已核对已安装软件",
         "list_startup_items" => "已读取开机启动项",
-        "list_documents" => "已浏览文档库",
+        "list_documents" => "已浏览电教指南库",
         "read_document" => "已阅读文档正文",
         _ => "已完成一次工具调用",
     };

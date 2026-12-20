@@ -370,11 +370,17 @@ public partial class SystemRepairPage : Platform.PageBase
         RunProgress.IsIndeterminate = false;
         if (!outcome.Cancelled) RunProgress.Value = 100;
 
-        // ⛔ 退出码非 0 就别写"已完成" —— 真机上 chkdsk 秒退返回 3，界面却写着「已完成·用时 00:01」，
-        //    用户只会觉得功能是坏的。
+        // 自上游 dv1.2.5-insider1.1 对齐（2026-12-19）：结果三态（成功 / 失败 / 未知）——
+        // 命令「正常结束」不等于真修好了，优先信助手按 Win7 输出给出的 Verdict。
         var headline = outcome.Cancelled
             ? "已中止"
-            : outcome.ExitCode == 0 ? "已完成" : $"已结束（返回代码 {outcome.ExitCode}）";
+            : outcome.Verdict switch
+            {
+                RepairVerdict.Succeeded => "已完成（已确认结果）",
+                RepairVerdict.FoundButUnrepaired => "已发现问题，未修复",
+                RepairVerdict.Failed => "执行失败",
+                _ => outcome.ExitCode == 0 ? "命令正常结束" : $"已结束（返回代码 {outcome.ExitCode}）",
+            };
         RunStatus.Text = $"{headline}　·　用时 {Format(elapsed)}　·　{span}";
 
         if (outcome.Cancelled)
@@ -383,6 +389,23 @@ public partial class SystemRepairPage : Platform.PageBase
             ResultBar.Title = "任务已中止";
             ResultBar.Message = "命令在中途被结束，系统可能停在一个中间状态。"
                                 + "如果不确定，把同一个任务重新执行一次即可。";
+        }
+        else if (outcome.Verdict is RepairVerdict.Succeeded or RepairVerdict.FoundButUnrepaired or RepairVerdict.Failed
+                 && outcome.VerdictText.Length > 0)
+        {
+            ResultBar.Severity = outcome.Verdict switch
+            {
+                RepairVerdict.Succeeded => InfoBarSeverity.Success,
+                RepairVerdict.FoundButUnrepaired => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Error,
+            };
+            ResultBar.Title = outcome.Verdict switch
+            {
+                RepairVerdict.Succeeded => "修复结果已确认",
+                RepairVerdict.FoundButUnrepaired => "已发现问题，尚未修复",
+                _ => "修复执行失败",
+            };
+            ResultBar.Message = outcome.VerdictText;
         }
         else if (outcome.ExitCode == 0)
         {

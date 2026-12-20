@@ -1,5 +1,4 @@
 using System;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -26,8 +25,9 @@ namespace ClassSoftwareHub.Desktop.Views;
 /// <list type="bullet">
 /// <item>
 /// 渲染不走上游的 <c>MarkdownView.Render</c>（它依赖 WinUI 的 RichTextBlock / TextParagraph
-/// 体系，本地没有对应物），改用本地 <see cref="MarkdownText.Apply"/> —— 与写作页预览区同一套，
-/// 图片支持一致（独占一行的 <c>![](地址)</c> / &lt;img&gt;；相对路径按 baseDirectory 解析）。
+/// 体系，本地没有对应物），改用本地 <see cref="MarkdownText.Apply"/> —— 与写作页预览区同一套：
+/// 标题 / 列表 / 任务列表 / 表格 / 图片（独占一行的 <c>![](地址)</c> / &lt;img&gt;，相对路径按 baseDirectory 解析）
+/// + 围栏代码块 / 引用块 / 链接（2026-12 对齐上游 dv1.2.5，报告 C11）。
 /// </item>
 /// <item>
 /// 上游全屏走 <c>AppWindow.SetPresenter(FullScreen)</c>；这里照本地全屏窗口惯例
@@ -122,48 +122,20 @@ public sealed partial class MarkdownStageWindow : Window
 
     private void SetContent(string markdown, string? baseDirectory)
     {
-        // 相对路径的图片先按文档目录补全（MarkdownText 自己只认绝对路径 / 远程地址）。
-        var text = ResolveRelativeImages(markdown ?? "", baseDirectory);
-
         // 渲染照写作页预览区同一套（MarkdownText.Apply），正文字号跟设置里编辑字号对齐。
+        // 相对路径图片的补全在 MarkdownText 里按 baseDirectory 做（2026-12 对齐上游 dv1.2.5，
+        // 写作页与沉浸窗同一口径 + 代码块 / 引用 / 链接一起生效）。
+        // ⚠️ 原先这里有一层 ResolveRelativeImages 预处理，已删：两处各做一次会重复补全，
+        //    且代码块里的 ![](…) 会被误改。
         double fontSize;
         try { fontSize = Math.Max(12, App.Settings.Current.MarkdownEditorFontSize); }
         catch { fontSize = 15; }
 
-        MarkdownText.Apply(Stage, text, ThemeBrush.Get(Root, "TextFillColorPrimaryBrush"),
-            fontSize: fontSize, lineHeight: Math.Round(fontSize * 1.85));
+        MarkdownText.Apply(Stage, markdown ?? "", ThemeBrush.Get(Root, "TextFillColorPrimaryBrush"),
+            fontSize: fontSize, lineHeight: Math.Round(fontSize * 1.85), baseDirectory: baseDirectory);
 
         Scroller.Offset = new Vector(Scroller.Offset.X, 0);
         ShowHint();
-    }
-
-    /// <summary>
-    /// 独占一行的图片地址若是相对路径，先按文档目录补成绝对路径再交给 MarkdownText
-    /// （照上游 MarkdownView 的 baseDirectory 语义；判定口径与 MarkdownText.TryImage 一致，
-    /// ⛔ MarkdownText.cs 不在本次允许修改的清单里，所以在这里预处理而不是改它）。
-    /// </summary>
-    private static string ResolveRelativeImages(string markdown, string? baseDirectory)
-    {
-        if (string.IsNullOrEmpty(baseDirectory)) return markdown;
-
-        // 先归一换行（⛔ 顺序不能反：CRLF 的 \r 会卡在行尾，Multiline 的 $ 就锚不上了）
-        var normalized = markdown.Replace("\r\n", "\n");
-
-        return Regex.Replace(normalized, @"^(!\[[^\]]*\])\(([^)\s]+)\)$",
-            m => m.Groups[1].Value + "(" + ResolveImageSource(m.Groups[2].Value, baseDirectory) + ")",
-            RegexOptions.Multiline);
-    }
-
-    /// <summary>图片地址解析：http(s) / file:// 原样，其余按文档目录补全。</summary>
-    private static string ResolveImageSource(string source, string baseDirectory)
-    {
-        if (string.IsNullOrEmpty(source)
-            || source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-            || source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-            || System.IO.Path.IsPathRooted(source))
-            return source;
-
-        return System.IO.Path.GetFullPath(source, baseDirectory);
     }
 
     private void ScrollPage(double pages)

@@ -53,6 +53,20 @@ public sealed partial class ShellPage : PageBase
         SearchPopup.PlacementTarget = SearchBox;
         SearchPopup.Placement = Avalonia.Controls.PlacementMode.Bottom;
 
+        // 自上游 1.2.5：实验性功能清单为空时整组收起（程序专杀已转正并入系统工具）。
+        // 页与路由都保留，深链仍可进；catalog 非空时自动恢复显示。
+        ConfigureExperimentalNav();
+
+        // 自上游 1.2.5：搜索框宽度随窗口自适应（460/360/260/150），在窗口尺寸变化时重算。
+        SizeChanged += (_, _) => ApplySearchWidth();
+        // 标题区 / 右侧按钮区量出来之后（含自绘模式把右侧留白从 170 改成 0）再算一次。
+        TitleLeading.SizeChanged += (_, _) => ApplySearchWidth();
+        TitleBarActions.SizeChanged += (_, _) => ApplySearchWidth();
+        ApplySearchWidth();
+
+        // 自上游 1.2.5 / main：Ctrl+K 聚焦搜索框（Avalonia 用隧道 KeyDown，页面内焦点即可触发）。
+        AddHandler(KeyDownEvent, ShellPage_KeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
         // ⚠️ 移植新增：WinUI 的 Frame 自动接 Page 生命周期，这里必须显式挂桥（幂等，可重复调用）
         Navigation.Attach(ContentFrame);
 
@@ -202,8 +216,9 @@ public sealed partial class ShellPage : PageBase
                 Nav.MenuItems.RemoveAt(i);
         }
 
-        // 2) 两个分组的子项整体摘下来（对象留在 existing 里，第 5 步按新顺序挂回去）
+        // 2) 三个分组的子项整体摘下来（对象留在 existing 里，第 5 步按新顺序挂回去）
         ClassroomToolsNav.MenuItems.Clear();
+        UtilityToolsNav.MenuItems.Clear();
         SystemToolsNav.MenuItems.Clear();
 
         // 3) 一级：按 NavLayout 的顺序逐项插到各自锚点前面
@@ -211,9 +226,12 @@ public sealed partial class ShellPage : PageBase
             InsertTopLevel(placeable, existing);
 
         // 4) 二级：按分组挂回各自父项。顺序与总览页卡片同源（NavLayout.SecondLevel），两处不会对不上。
-        foreach (var group in new[] { ToolGroup.Classroom, ToolGroup.System })
+        //    自上游 1.2.5：新增「实用工具」组（Classroom → Utility → System）。
+        foreach (var group in new[] { ToolGroup.Classroom, ToolGroup.Utility, ToolGroup.System })
         {
-            var parent = group == ToolGroup.System ? SystemToolsNav : ClassroomToolsNav;
+            var parent = group == ToolGroup.System ? SystemToolsNav
+                : group == ToolGroup.Utility ? UtilityToolsNav
+                : ClassroomToolsNav;
             foreach (var placeable in NavLayout.SecondLevel(group))
                 parent.MenuItems.Add(NavigationItemFor(placeable, existing));
         }
@@ -228,7 +246,8 @@ public sealed partial class ShellPage : PageBase
         ApplyNavBadges();
 
         AppLog.Step("shell", $"导航布局：一级 {Nav.MenuItems.OfType<NavigationViewItem>().Count()} 项，"
-            + $"课堂工具 {ClassroomToolsNav.MenuItems.Count} 项，系统工具 {SystemToolsNav.MenuItems.Count} 项，"
+            + $"课堂工具 {ClassroomToolsNav.MenuItems.Count} 项，实用工具 {UtilityToolsNav.MenuItems.Count} 项，"
+            + $"系统工具 {SystemToolsNav.MenuItems.Count} 项，"
             + $"提到一级的 {NavLayout.All.Count(p => NavLayout.IsTopLevel(p.Tag))} 项");
     }
 
@@ -241,7 +260,7 @@ public sealed partial class ShellPage : PageBase
 
         // 正停在工具总览页时，卡片列表也得跟着变：那个页 NavigationCacheMode=Enabled，
         // 不重新导航一次就不会重算（变化本身在 OnNavigatedTo 里）。
-        if (CurrentTag is "tools-classroom" or "tools-system") NavigateTo(CurrentTag);
+        if (CurrentTag is "tools-classroom" or "tools-utility" or "tools-system") NavigateTo(CurrentTag);
     }
 
     /// <summary>
@@ -285,7 +304,10 @@ public sealed partial class ShellPage : PageBase
             case "announce":
                 return ExperimentalNav;
             default:
-                return placeable.Group == ToolGroup.System ? SystemToolsNav : ClassroomToolsNav;
+                // 自上游 1.2.5：多出「实用工具」组；其余照旧归课堂组。
+                return placeable.Group == ToolGroup.System ? SystemToolsNav
+                    : placeable.Group == ToolGroup.Utility ? UtilityToolsNav
+                    : ClassroomToolsNav;
         }
     }
 
@@ -315,7 +337,7 @@ public sealed partial class ShellPage : PageBase
     /// </summary>
     private FontIconSource NavIconSource(string glyph)
     {
-        var source = new FontIconSource { Glyph = glyph, FontSize = 24 };
+        var source = new FontIconSource { Glyph = glyph, FontSize = 16 };
         try
         {
             if (this.TryFindResource("SymbolThemeFontFamily", ActualThemeVariant, out var value)
@@ -344,20 +366,19 @@ public sealed partial class ShellPage : PageBase
     {
         try
         {
-            // 2026-10-22：内置工具拆成「课堂工具 / 系统工具」两个父项，子项按 ToolDef.Group 分派，
-            // 校验时把两组合起来比。2026-10-29：按**集合**比而不是按顺序 ——
-            // 分组之后两组的声明顺序与 ToolCatalog 的混合顺序本来就不一致，按 SequenceEqual
-            // 每次启动都会误报一条不一致；真正要防的是"少一项 / 多一项"。
-            // 「教室喊话」在 ToolCatalog 里但走导航一级项（见 ToolCatalog 末尾注释），不参与分组校验。
+            // 2026-10-22：内置工具拆成「课堂工具 / 系统工具」两个父项；2026-12-19 自上游 1.2.5
+            // 又拆出「实用工具」。子项按 ToolDef.Group 分派，校验时把三组合起来比。
+            // 2026-10-29：按**集合**比而不是按顺序 —— 分组之后各组的声明顺序与 ToolCatalog 的
+            // 混合顺序本来就不一致，按 SequenceEqual 每次启动都会误报一条不一致；
+            // 真正要防的是"少一项 / 多一项"。
+            // 「教室喊话」在 ToolCatalog 里但走导航一级项，不参与分组校验。
             // 自上游 1.8：「函数图像」同样走导航一级项，靠 ToolDef.Standalone 标记跳过分组校验。
-            // 「实验性功能」组混装两类：ToolCatalog 里的工具（如自动关机，Group=System 却按风险放实验性），
-            // 以及不进 ToolCatalog 的实验功能（程序专杀 / 虚拟键盘）—— 所以这一组只要求"能覆盖 catalog"，
-            // 不要求反过来一一对应。
+            // 2026-12-19（上游 1.2.5）：实验性功能 catalog 已清空、分组收起 ——
+            // 程序专杀已进 ToolCatalog（System）；虚拟键盘是本移植版独有、已提升为独立一级项（不进 catalog）；
+            // 本机核实 / 应用卸载 / 开机启动项 已从导航撤下（只留路由）。所以这里只校验三组工具子项。
             var grouped = ClassroomToolsNav.MenuItems.OfType<NavigationViewItem>()
+                .Concat(UtilityToolsNav.MenuItems.OfType<NavigationViewItem>())
                 .Concat(SystemToolsNav.MenuItems.OfType<NavigationViewItem>())
-                .Select(i => i.Tag as string ?? "").Where(id => id.Length > 0)
-                .ToHashSet(StringComparer.Ordinal);
-            var experimental = ExperimentalNav.MenuItems.OfType<NavigationViewItem>()
                 .Select(i => i.Tag as string ?? "").Where(id => id.Length > 0)
                 .ToHashSet(StringComparer.Ordinal);
             var cat = Data.ToolCatalog.All
@@ -365,14 +386,15 @@ public sealed partial class ShellPage : PageBase
                 .Select(t => t.Id)
                 .ToHashSet(StringComparer.Ordinal);
 
-            // 虚拟键盘是已知特例：XAML 子项声明在「课堂工具」组（历史原因），但刻意不进
-            // ToolCatalog（它是实验功能不是工具，见 NavLayout.Tools 注释）。
-            // 自检把它当合法例外，不再报警。
-            grouped.Add("virtualkeyboard");
-            experimental.Add("virtualkeyboard");
+            // 用户把工具提到一级之后（NavLayout）子项就不在组里了 —— 一级 / 底部里那些「属于 catalog 的」项
+            // 也算已覆盖，否则只要自定义过一次，启动自检就会永久误报「缺导航项」。
+            foreach (var top in AllTopItems())
+            {
+                if (top.Tag is string topTag && cat.Contains(topTag)) grouped.Add(topTag);
+            }
 
-            var missing = cat.Except(grouped).Except(experimental).OrderBy(x => x).ToList();
-            var extra = grouped.Except(cat).Except(experimental).OrderBy(x => x).ToList();
+            var missing = cat.Except(grouped).OrderBy(x => x).ToList();
+            var extra = grouped.Except(cat).OrderBy(x => x).ToList();
             if (missing.Count > 0 || extra.Count > 0)
             {
                 Platform.PortLog.Step("⚠️ 导航「内置工具」子项与 ToolCatalog 不一致："
@@ -487,10 +509,9 @@ public sealed partial class ShellPage : PageBase
     private static readonly Dictionary<string, (string Text, bool Warning)> NavBadges =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["ghostfile"] = ("New", false),
-            ["dictionary"] = ("New", false),
-            ["docs"] = ("New", false),
-            ["ppttouch"] = ("Beta", true),
+            // 自上游 dv1.2.5-insider1.1 对齐（2026-12-19）：上游 2026-11-20 已整套撤下 New/Beta 角标
+            // （入口像广告；功能转正后不再挂）。这里清空表，保留机制与存档字段（别改字段名，
+            // 旧存档里 BadgeSinceVersion/BadgeSinceUtc 还在），以后要恢复只往这里加一行即可。
         };
 
     /// <summary>
@@ -712,19 +733,26 @@ public sealed partial class ShellPage : PageBase
         }
     }
 
-    /// <summary>「任务进行」上的 InfoBadge = 正在下载的任务数；一个都没有就把徽标整个摘掉。</summary>
+    /// <summary>「任务进行」上的 InfoBadge = 正在下载的任务数；一个都没有就把徽标整个摘掉。
+    /// 自上游 1.2.5 / main：入口从导航底部挪到标题栏（DownloadsButton + DownloadsBadge）。</summary>
     private void UpdateDownloadBadge()
     {
         try
         {
             var active = Services.DownloadManager.Current.ActiveCount;
-            DownloadsNav.InfoBadge = active > 0 ? new InfoBadge { Value = active } : null;
+            DownloadsBadge.Value = active;
+            DownloadsBadge.IsVisible = active > 0;
         }
         catch
         {
             // 徽标画不出来不值得影响导航
         }
     }
+
+    private void DownloadsButton_Click(object? sender, RoutedEventArgs e) => NavigateTo("downloads");
+
+    /// <summary>标题栏「反馈中心」按钮（main 2026-12-15 新增）：与任务进行并排，方便直接找到。</summary>
+    private void FeedbackButton_Click(object? sender, RoutedEventArgs e) => NavigateTo("feedback");
 
     /// <summary>
     /// 标题栏的返回按钮：能退就亮、退到头就藏。
@@ -787,12 +815,15 @@ public sealed partial class ShellPage : PageBase
             var tag = TagForPage(ContentFrame.CurrentSourcePageType);
             if (tag is null) return;
 
-            // 「课堂工具 / 系统工具」共用同一个 ToolsPage，页型反查不出是哪一组 ——
+            // 「课堂工具 / 实用工具 / 系统工具」共用同一个 ToolsPage，页型反查不出是哪一组 ——
             // 不纠正的话进系统工具页也会算成 tools-classroom，高亮被打回课堂工具
             // （现象：点系统工具，左侧指示条却压在课堂工具上）。
-            if (tag == "tools-classroom" && ContentFrame.Content is ToolsPage toolsPage
-                && toolsPage.Group == Data.ToolGroup.System)
-                tag = "tools-system";
+            // 自上游 1.2.5：多出「实用工具」组。
+            if (tag == "tools-classroom" && ContentFrame.Content is ToolsPage toolsPage)
+            {
+                if (toolsPage.Group == Data.ToolGroup.System) tag = "tools-system";
+                else if (toolsPage.Group == Data.ToolGroup.Utility) tag = "tools-utility";
+            }
 
             // ⚠️ 2026-10-07：这里原来是 `if (CurrentTag == tag) return;`（"高亮本来就对，不动作"）——
             //    结果把**起点那一次 SelectTag 没生效**（Init 阶段项容器还没 realize）永久固化：
@@ -877,7 +908,7 @@ public sealed partial class ShellPage : PageBase
 
         // 兜底：不在目录里的 Pages.Tools.* 页型（理论没有）高亮父项总比丢高亮好
         return pageType.Namespace?.EndsWith(".Pages.Tools", StringComparison.Ordinal) == true
-            ? "tools"
+            ? "tools-classroom"
             : null;
     }
 
@@ -913,7 +944,9 @@ public sealed partial class ShellPage : PageBase
             BackButton, ThemeButton, CaptionMinButton, CaptionMaxButton, CaptionCloseButton,
             // 搜索框也必须列进来：它整块坐在标题栏里，
             // 不挖出来的话点它就是"系统拖动窗口"，输入框永远拿不到焦点。
-            SearchBox
+            SearchBox,
+            // 自上游 1.2.5 / main：任务进行与反馈中心两颗按钮也坐在标题栏里，同样要挖出拖动区。
+            DownloadsButton, FeedbackButton
         };
 
     /// <summary>
@@ -932,6 +965,10 @@ public sealed partial class ShellPage : PageBase
         //    右上角就是关闭键本键。
         TitleBarActions.Margin = new Thickness(0, 0, 0, 0);
         TitleBarActions.Spacing = 4;
+
+        // ⚠️ 右边距从 170 改成 0 后，搜索框可用的横向空间变大了 —— 重算一次宽度，
+        //    否则搜索框会一直被构造期那「170px 系统按钮预留」算窄（Margin 变化不触发 SizeChanged）。
+        ApplySearchWidth();
 
         CaptionMinButton.IsVisible = true;
         CaptionMaxButton.IsVisible = true;
@@ -1100,6 +1137,7 @@ public sealed partial class ShellPage : PageBase
     private void FixGroupFlyoutPlacement()
     {
         FixFlyoutPlacement(ClassroomToolsNav);
+        FixFlyoutPlacement(UtilityToolsNav);
         FixFlyoutPlacement(SystemToolsNav);
         FixFlyoutPlacement(ExperimentalNav);
 
@@ -1199,6 +1237,113 @@ public sealed partial class ShellPage : PageBase
     public void NavigateToTools()    {
         NavigateTo("tools-classroom");
         ClassroomToolsNav.IsExpanded = true;
+        UtilityToolsNav.IsExpanded = false;
+        SystemToolsNav.IsExpanded = false;
+    }
+
+    public void NavigateToSystemTools()
+    {
+        NavigateTo("tools-system");
+        ClassroomToolsNav.IsExpanded = false;
+        UtilityToolsNav.IsExpanded = false;
+        SystemToolsNav.IsExpanded = true;
+    }
+
+    /// <summary>
+    /// 自上游 1.2.5：实验性功能清单为空时把 <c>ExperimentalNav</c> 整块收起。
+    /// 页与路由保留（深链 / page=experimental 仍可进，只是导航里不显示这一组）；
+    /// 以后 catalog 非空时这一组自动恢复显示 —— 子项须在 XAML 里声明（FA 2.4.1 选中竖线只认 XAML 子项）。
+    /// </summary>
+    private void ConfigureExperimentalNav()
+    {
+        // ⚠️ 必须**双向**写：XAML 里默认 IsVisible=False（避免空组在首帧闪一下），
+        //    catalog 后来非空时要显式恢复显示。
+        if (ExperimentalFeatureCatalog.All.Count > 0)
+        {
+            ExperimentalNav.IsVisible = true;
+            return;
+        }
+        ExperimentalNav.IsVisible = false;
+        ExperimentalNav.IsExpanded = false;
+    }
+
+    /// <summary>
+    /// 自上游 1.2.5 / main：搜索框宽度随窗口宽度自适应（≥1100→460、≥880→360、≥720→260、更窄→150）。
+    /// WinUI 版在标题栏 SizeChanged 里算；Avalonia 这边挂在 ShellPage 自己的 SizeChanged 上。
+    /// <para>
+    /// ⚠️ 本地差异：上游把搜索框放在 TitleBar.Content 里**靠左排**，不会和右侧按钮抢位；
+    /// 本地自绘标题栏是**居中**摆的，所以按左右两块（标题区 / 右侧按钮区）的实际占位再收一道，
+    /// 窄窗下不压住标题和按钮（数值仍以上面那四档为上限）。
+    /// </para>
+    /// </summary>
+    private void ApplySearchWidth()
+    {
+        try
+        {
+            var w = Bounds.Width;
+            if (w <= 0) return;
+
+            var target = w >= 1100 ? 460d : w >= 880 ? 360d : w >= 720 ? 260d : 150d;
+
+            var leading = TitleLeading.Bounds.Width + 16;
+            var trailing = TitleBarActions.Bounds.Width + TitleBarActions.Margin.Right + 8;
+            var room = w - 2 * Math.Max(leading, trailing);
+            if (room > 0 && target > room) target = Math.Max(150, room);
+
+            if (Math.Abs(SearchHost.Width - target) > 0.5)
+            {
+                SearchHost.Width = target;
+                if (SearchPopupBorder is not null) SearchPopupBorder.Width = target;
+            }
+        }
+        catch
+        {
+            // 尺寸算不出来就维持原宽，不值得影响外壳
+        }
+    }
+
+    /// <summary>自上游 1.2.5 / main：Ctrl+K 聚焦搜索框（不要求焦点先在某个控件上）。</summary>
+    private void ShellPage_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.K) return;
+        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
+        if ((e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Meta)) != 0) return;
+
+        e.Handled = true;
+        FocusSearch();
+    }
+
+    private void FocusSearch()
+    {
+        try
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }
+        catch
+        {
+            // 取不到焦点时忽略
+        }
+    }
+
+    /// <summary>
+    /// 从外部（首页卡片等）进「实用工具」：切到工具索引页，并把分组展开（自上游 1.2.5 移植）。
+    /// </summary>
+    public void NavigateToUtilityTools()
+    {
+        NavigateTo("tools-utility");
+        UtilityToolsNav.IsExpanded = true;
+        ClassroomToolsNav.IsExpanded = false;
+        SystemToolsNav.IsExpanded = false;
+    }
+
+    /// <summary>从外部进「课堂工具」：切到工具索引页并展开课堂组（首页卡片用，自上游 1.2.5 移植）。</summary>
+    public void NavigateToClassroomTools()
+    {
+        NavigateTo("tools-classroom");
+        ClassroomToolsNav.IsExpanded = true;
+        UtilityToolsNav.IsExpanded = false;
+        SystemToolsNav.IsExpanded = false;
     }
 
     /// <summary>进 Hub AI 二级设置页（设置 → Hub AI 那张卡）。</summary>
@@ -1312,6 +1457,22 @@ public sealed partial class ShellPage : PageBase
         // 见该处长注释 —— 必须 XAML 声明，FA 2.4.1 才把选中竖线画到子项上）。
         // 按 Id 反查拿页面类型，工具清单只有一份，不用给每个工具单独写 case。
         var toolDef = Data.ToolCatalog.All.FirstOrDefault(t => t.Id == tag);
+        // 独立窗口型工具（自上游 dv1.2.5-insider1.1 的 ToolDef.WindowType，2026-12-19）：
+        // 只开窗口，不动左侧选中与内容区（上游 ShellPage.xaml.cs:716-733 同一语义）。
+        if (toolDef?.WindowType is { } windowType)
+        {
+            try
+            {
+                if (windowType == typeof(Views.MarkdownStudioWindow)) Views.MarkdownStudioWindow.Show();
+            }
+            catch (Exception ex)
+            {
+                Core.AppLog.Warn("nav", $"打开窗口失败：{windowType.Name}：{ex.Message}");
+            }
+            // 打开窗口不改变当前页：把 CurrentTag 拨回当前实际页面避免崩溃日志记错。
+            CurrentTag = TagForPage(ContentFrame.CurrentSourcePageType) ?? CurrentTag;
+            return;
+        }
         if (toolDef?.Page is not null)
         {
             // ⭐ 载体选择（上游 2026-10-25 补，与工具窗口 NavigateTo 同一套）：
@@ -1442,6 +1603,10 @@ public sealed partial class ShellPage : PageBase
                 // 课堂工具（2026-10-22 自上游移植：原「内置工具」拆成两项）
                 ContentFrame.Navigate(typeof(ToolsPage), "classroom");
                 return;
+            case "tools-utility":
+                // 实用工具（自上游 1.2.5 移植）：同一个 ToolsPage 的另一种形态
+                ContentFrame.Navigate(typeof(ToolsPage), "utility");
+                return;
             case "tools-system":
                 // 系统工具（同上）：同一个 ToolsPage 的另一种形态
                 ContentFrame.Navigate(typeof(ToolsPage), "system");
@@ -1508,6 +1673,8 @@ public sealed partial class ShellPage : PageBase
         // ⚠️ 这里**不碰 IsExpanded**：点父项时 NavigationView 自己会 toggle 展开/收起，
         //    在这儿硬展开的话，分组就再也收不起来了（每次点都被撑开）。
         //    需要"顺带展开"的入口（首页卡片那种）走 NavigateToExperimental。
+        // 自上游 1.2.5：catalog 为空时这一组整块收起；此时走进 total 页仍可（深链），
+        // 高亮态打在一个隐藏项上无副作用，不在这里特判。
         if (tag == "experimental")
         {
             SelectExperimentalHighlight();
@@ -1712,7 +1879,8 @@ public sealed partial class ShellPage : PageBase
         SearchPopup.IsOpen = _searchHits.Count > 0;
     }
 
-    /// <summary>一条搜索结果：图标/首字 + 标题 + 副标题 + 类型小字。</summary>
+    /// <summary>一条搜索结果：图标/首字 + 标题 + 副标题 + 类型小字。
+    /// 自上游 1.2.5：软件结果优先显示本机已缓存真图标，没有缓存时回退首字母；行距加大（Padding 0,7 等效）。</summary>
     private Control BuildSearchRow(Data.SearchHit hit)
     {
         var grid = new Grid { MinHeight = 44, Margin = new Thickness(4, 0, 4, 0) };
@@ -1728,12 +1896,25 @@ public sealed partial class ShellPage : PageBase
         };
         if (hit.Kind == Data.SearchHitKind.App)
         {
-            iconHost.Child = new TextBlock
+            if (hit.AppIcon is { } appIcon)
             {
-                Text = hit.IconLetter, FontSize = 13, FontWeight = FontWeight.SemiBold,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            };
+                iconHost.Child = new Image
+                {
+                    Source = appIcon, Width = 20, Height = 20,
+                    Stretch = Avalonia.Media.Stretch.Uniform,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                };
+            }
+            else
+            {
+                iconHost.Child = new TextBlock
+                {
+                    Text = hit.IconLetter, FontSize = 13, FontWeight = FontWeight.SemiBold,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                };
+            }
         }
         else
         {
@@ -1749,7 +1930,7 @@ public sealed partial class ShellPage : PageBase
 
         var text = new StackPanel { VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
         Grid.SetColumn(text, 1);
-        text.Margin = new Thickness(10, 0, 0, 0);
+        text.Margin = new Thickness(12, 0, 0, 0);
         text.Children.Add(new TextBlock
         {
             Text = hit.Title, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -1778,7 +1959,8 @@ public sealed partial class ShellPage : PageBase
             Content = grid,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(4, 2, 4, 2),
+            // 自上游 1.2.5：行高与内边距调大（原来 0,3 两行文字贴在一起，看着挤）。
+            Padding = new Thickness(4, 7, 4, 7),
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
         };

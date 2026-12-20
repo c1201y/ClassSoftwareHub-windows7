@@ -494,13 +494,15 @@ public sealed partial class WelcomePage : PageBase
         var viewport = RecommendViewport.Bounds.Width;
         if (viewport <= 0) return;   // 还没布局出来，等 SizeChanged 再铺
 
-        // 右侧留出「更多应用」那块的宽度（132 + 12 间距）
-        var stripW = Math.Max(120, viewport - 144);
+        // 2026-12-20（用户截图反馈）：推荐条铺满内容列全宽，右缘和下面的快速开始卡对齐。
+        // 「更多应用」改为叠在右端（滚到最右停顿时才显示），不再常驻占掉一条 132 宽的列 ——
+        // 那会在右侧留出一段空白，和下方卡片右缘差一截。
+        // 裁剪交给 XAML 上的 ClipToBounds（=容器实高）；原来手写的
+        // `RecommendTopH + 60`（188）比卡片实高矮，把卡片底边和圆角切掉了一截。
+        // 停留时给「更多应用」让出 144 的显示位，这样最后一张卡不会被按钮压住
+        var stopW = Math.Max(120, viewport - 144);
 
         var unit = RecommendCardW + RecommendGap;
-
-        // 视口裁剪：超出部分藏起来
-        RecommendViewport.Clip = new RectangleGeometry(new Rect(0, 0, stripW, RecommendTopH + 60));
 
         foreach (var (app, handler) in _recommendIconHooks) app.PropertyChanged -= handler;
         _recommendIconHooks.Clear();
@@ -508,8 +510,8 @@ public sealed partial class WelcomePage : PageBase
         RecommendStrip.Children.Clear();
         foreach (var app in _recommendPicks) RecommendStrip.Children.Add(BuildRecommendCard(app));
 
-        // 只画一遍：滚到最右就停下等 10 秒（这段时间右侧露出「更多应用」），然后从头再来
-        _recommendDistance = Math.Max(0, _recommendPicks.Count * unit - stripW);
+        // 只画一遍：滚到最右就停下等 10 秒（这段时间右侧显示「更多应用」），然后从头再来
+        _recommendDistance = Math.Max(0, _recommendPicks.Count * unit - stopW);
         _recommendOffset = 0;
         _recommendEndPauseUntil = DateTime.MinValue;
         RecommendMore.IsVisible = false;
@@ -1137,6 +1139,18 @@ public sealed partial class WelcomePage : PageBase
                 // 走专用入口：除了切到工具索引页，还要把导航里的分组展开
                 //（否则从首页跳进来时，左侧「内置工具」是收着的，看不出里面还有子项）
                 App.MainWindow?.Shell.NavigateToTools();
+                break;
+            case "tools-classroom":
+                App.MainWindow?.Shell.NavigateToClassroomTools();
+                break;
+            case "tools-utility":
+                App.MainWindow?.Shell.NavigateToUtilityTools();
+                break;
+            case "tools-system":
+                App.MainWindow?.Shell.NavigateToSystemTools();
+                break;
+            case "hubai":
+                App.MainWindow?.Shell.NavigateTo("hubai");
                 break;
             case "sidebar":
                 App.MainWindow?.Shell.NavigateTo("sidebar");

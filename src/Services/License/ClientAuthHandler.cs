@@ -112,11 +112,21 @@ internal sealed class ClientAuthHandler : DelegatingHandler
         if (!response.Headers.TryGetValues(LicenseHeader, out var values)) return;
 
         var token = values.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(token) || token == LicenseStore.Token) return;
+        // 同一令牌再次下发（续签）也要写回：到期时间要刷新，激活时间由 LicenseStore.Save
+        // 按 previous.Token 沿用（V35）。此处不因「令牌没变」提前返回（对齐上游 ClientAuth.Capture）。
+        if (string.IsNullOrWhiteSpace(token)) return;
 
-        long expires = 0;
+        var expires = 0L;
         if (response.Headers.TryGetValues(TokenExpiryHeader, out var expiryValues))
             long.TryParse(expiryValues.FirstOrDefault(), out expires);
+
+        // 服务端没带到期时间时按文档给官方包的口径兜底：30 天（自上游 dv1.2.5 对齐，V36）。
+        // 否则 expires=0 会被当成「长期有效」，到期后客户端不知道要重新激活。
+        if (expires <= 0)
+        {
+            expires = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+            AppLog.Info("license", "服务端未下发到期时间，按 30 天兜底");
+        }
 
         LicenseStore.Save(token.Trim(), expires);
     }

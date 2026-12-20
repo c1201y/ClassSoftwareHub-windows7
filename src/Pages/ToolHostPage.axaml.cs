@@ -170,10 +170,30 @@ public sealed partial class ToolHostPage : PageBase
             if (core is null) { Fallback("内核未就绪"); return; }
 
             // 本地目录 → https://csh.tools/...（只允许读，不给写权限）
+            // ⛔ 2026-12-19 对齐上游安全边界：Allow → DenyCors。工具页是本机 HTML 包，只需要读自己的虚拟主机；
+            //    Allow 会让它向任意站点发跨域请求（包括带自定义头），DenyCors 把它关掉。
             core.SetVirtualHostNameToFolderMapping(
                 ToolCarrier.HostName,
                 _request!.Folder,
-                CoreWebView2HostResourceAccessKind.Allow);
+                CoreWebView2HostResourceAccessKind.DenyCors);
+
+            // ⛔ 工具页只允许待在 csh.tools 上：外链一律不在这个能读本地文件的 WebView 里打开
+            //    （2026-12-19 对齐上游 Pages/ToolHostPage.xaml.cs:182-196）。
+            //    ⚠️ 直接挂在 host 暴露的 Core 上；WebSheetHost 自己把 NavigationStarting 转成了无参事件，
+            //       拿不到 nav.Uri / nav.Cancel，所以不能走它那个事件。⛔ 不要为此改 WebSheetHost。
+            core.NavigationStarting += (_, nav) =>
+            {
+                if (!Uri.TryCreate(nav.Uri, UriKind.Absolute, out var target))
+                {
+                    nav.Cancel = true;
+                    AppLog.Warn("tool-host", $"已拦下工具页跳转｜地址={nav.Uri}｜原因=地址无法解析");
+                    return;
+                }
+                if (target.Host.Equals(ToolCarrier.HostName, StringComparison.OrdinalIgnoreCase)
+                    && target.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return;
+                nav.Cancel = true;
+                AppLog.Warn("tool-host", $"已拦下工具页跳往外部的导航｜地址={nav.Uri}");
+            };
 
             // 页面脚本一执行就把主题写进 document，避免「先白后黑」闪一下
             await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeScript());

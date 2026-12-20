@@ -203,6 +203,29 @@ if (existing) {
 console.log('   ✓ ' + release.html_url);
 
 console.log('2/2 上传资产…');
+
+/**
+ * 上传时给瘦包换个位次（自上游 publish-release.mjs 移植，2026-12-18）。
+ *
+ * GitHub 的资产列表按名字字母序返回：`…-slim.exe` 里的 `-`（0x2D）排在 `….exe` 的 `.`（0x2E）
+ * 之前，瘦包连同它的 .md5 就一起跑到了完整包前面。老客户端找校验值时「取第一个名字含 md5 的资产」，
+ * 于是**完整包配上了瘦包的 md5**——校验永远不过，用户既装不上新版、也升不到修好这个问题的版本。
+ *
+ * ⚠️ 上游的改名规则是把 slim 挪到版本号前（`…Setup-slim-dv…`）；Win7 安装包名里多了 `win7-`，
+ * 直接用上游规则会得到 `…Setup-slim-win7-dv…`，而完整包是 `…Setup-win7-dv…`，
+ * `s` < `w` ⇒ 瘦包反而排到前面了，拦住的问题没解决。所以这里改成
+ * `ClassSoftwareHub-Setup-win7-dv<版本>-slim.exe` → `ClassSoftwareHub-Setup-win7-slim-dv<版本>.exe`：
+ * 两者前段同为 `ClassSoftwareHub-Setup-win7-`，随后完整包是 `d`（0x64）、瘦包是 `s`（0x73），
+ * ⇒ 完整包与它的 .md5 稳定排在前面。
+ * 客户端认的是名字里**含** `-slim`（不限位置），瘦包优先的排序照旧；
+ * 找校验值也只认同名 sidecar 优先（见 GitHubReleaseSource.FindMd5），不依赖资产顺序。
+ * （sidecar .md5 内容是单条哈希，ResolveMd5Async 的单条兜底仍能取到。）
+ */
+function uploadAssetName(base) {
+  const m = base.match(/^(ClassSoftwareHub-Setup)-(win7-)?(.*)-slim(\.exe(?:\.md5)?)$/i);
+  return m ? `${m[1]}-${m[2] ?? ''}slim-${m[3]}${m[4]}` : base;
+}
+
 // 顺序：先传安装包与便携包（客户端认这个），再传配图（正文首行 ![]() 指向它）
 const uploads = [
   installerAsset.path, installerAsset.md5Path,
@@ -214,7 +237,7 @@ const uploads = [
 const existingAssets = new Map((release.assets || []).map(a => [a.name.toLowerCase(), a]));
 for (const file of uploads) {
   const data = await readFile(file);
-  const name = basename(file);
+  const name = uploadAssetName(basename(file));
   const digest = 'sha256:' + createHash('sha256').update(data).digest('hex');
   const prev = existingAssets.get(name.toLowerCase());
   if (prev) {

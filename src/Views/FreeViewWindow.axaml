@@ -60,7 +60,7 @@
                 Background="Transparent" BorderThickness="0" Foreground="White" Opacity="0"
                 Click="Close_Click"
                 ToolTip.Tip="退出自由视角">
-            <fa:FontIcon Glyph="&#xE711;" FontSize="13" />
+            <fa:FontIcon Glyph="&#xE711;" FontSize="15" />
         </Button>
 
         <!-- 底部提示：开场淡入，几秒后自己收掉，不挡内容 -->

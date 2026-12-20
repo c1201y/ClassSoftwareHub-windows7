@@ -371,11 +371,29 @@
                 <TextBlock Text="侧边栏导航" FontSize="14" FontWeight="SemiBold" Margin="0,24,0,8" />
                 <StackPanel Spacing="4">
                     <views:SettingsCard Header="导航栏项目"
-                                        Description="选择哪些页面单独放在导航栏上，其余的收进「课堂工具」或「系统工具」。">
+                                        Description="选择哪些页面单独放在导航栏上，其余的收进所属工具分组。">
                         <views:SettingsCard.HeaderIcon>
                             <fa:FontIcon Glyph="&#xE8A0;" />
                         </views:SettingsCard.HeaderIcon>
                         <Button Content="自定义" Click="CustomizeNav_Click" />
+                    </views:SettingsCard>
+
+                    <!--
+                      快捷应用的位置（自上游 1.2.5 移植；上游在 SidebarLookPage，本地侧边栏尚未实现独立栏，
+                      这里先落在设置页的「侧边栏导航」组，由 lead 在侧边栏重建时读取该值）。
+                      ⚠️ 只写 Settings.Current.SidebarPinnedPosition 并 Save()，不在这里动侧边栏窗口。
+                      ⚠️ 「生效需侧边栏重建」是既定口径：侧边栏是独立窗口，改完不会立刻重排，重开后按新值摆。
+                    -->
+                    <views:SettingsCard Header="快捷应用的位置"
+                                        Description="仅贴靠屏幕左右两边时生效；更改后需重建侧边栏（重开程序）。">
+                        <views:SettingsCard.HeaderIcon>
+                            <fa:FontIcon Glyph="&#xE71D;" />
+                        </views:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="SidebarPinnedPositionCombo" MinWidth="170"
+                                  SelectionChanged="SidebarPinnedPosition_SelectionChanged">
+                            <ComboBoxItem Content="工具左侧" Tag="left" />
+                            <ComboBoxItem Content="工具上方" Tag="top" />
+                        </ComboBox>
                     </views:SettingsCard>
                 </StackPanel>
 

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using Microsoft.Win32;
 
 namespace ClassSoftwareHub.Desktop.Services;
@@ -200,7 +201,17 @@ public static class ShellMenu
                 {
                     prog.SetValue(null, "Markdown 文档");
                     prog.SetValue("FriendlyTypeName", "Markdown 文档");
-                    prog.SetValue("DefaultIcon", $"\"{exe}\",0");
+                    // 自上游 dv1.2.5-insider1.1 对齐（2026-12-19）：.md 用专用图标（app\Assets\MarkdownFile.ico），
+                // 随包没有时退回 exe 自身图标。
+                var mdIco = "";
+                try
+                {
+                    var exeDir = Path.GetDirectoryName(exe) ?? "";
+                    var candidate = Path.Combine(exeDir, "Assets", "MarkdownFile.ico");
+                    if (File.Exists(candidate)) mdIco = candidate;
+                }
+                catch { /* 取不到路径就用 exe 图标 */ }
+                prog.SetValue("DefaultIcon", mdIco.Length > 0 ? $"\"{mdIco}\",0" : $"\"{exe}\",0");
 
                     using var command = prog.CreateSubKey("command", writable: true);
                     command?.SetValue(null, $"\"{exe}\" --md \"%1\"");

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -42,6 +43,10 @@ public sealed partial class SubmitExtraPage : UserControl
     private ProgressBar? _previewBar;
     private TextBlock? _previewHint;
     private StackPanel? _previewList;
+
+    /// <summary>预览图上传中（按钮是「取消上传」）。自上游 dv1.2.5 对齐，V14。</summary>
+    private bool _previewBusy;
+    private CancellationTokenSource? _previewCts;
 
     public SubmitExtraPage()
     {
@@ -165,6 +170,13 @@ public sealed partial class SubmitExtraPage : UserControl
     /// <summary>选文件 → 逐张预检 → 逐张上传，成功地址写进草稿（照上游 SubmitExtraPage.xaml.cs:44-135）。</summary>
     private async Task PreviewUpload_ClickAsync()
     {
+        // 上传中这颗按钮是「取消」：当前这张立即断，剩下几张不再继续（自上游 dv1.2.5 对齐，V14）
+        if (_previewBusy)
+        {
+            try { _previewCts?.Cancel(); } catch { /* 已结束 / 已释放就当无事发生 */ }
+            return;
+        }
+
         var top = TopLevel.GetTopLevel(this);
         if (top is null) return;
 
@@ -197,39 +209,74 @@ public sealed partial class SubmitExtraPage : UserControl
         }
         if (paths.Count == 0) return;
 
-        if (_previewUploadButton is { } btn) btn.IsEnabled = false;
-        if (_previewBar is { } bar) { bar.IsVisible = true; bar.Value = 0; }
+        _previewBusy = true;
+        _previewCts = new CancellationTokenSource();
+        var previewCts = _previewCts;   // 闭包捕获局部变量，避免 finally 里置 null 后解引用告警
+        if (_previewUploadButton is { } btn)
+        {
+            btn.IsEnabled = true;
+            btn.Content = "取消上传";
+        }
+        if (_previewBar is { } bar)
+        {
+            bar.IsVisible = true;
+            bar.Value = 0;
+            bar.IsIndeterminate = true;
+        }
+        if (_previewHint is { } hintBox)
+        {
+            hintBox.IsVisible = true;
+            hintBox.Text = "正在准备上传…";
+        }
 
         try
         {
             foreach (var path in paths)
             {
-                if (_previewHint is { } hintBox)
-                {
-                    hintBox.IsVisible = true;
-                    hintBox.Text = "正在上传…";
-                }
+                if (previewCts.IsCancellationRequested) break;
 
+                var meter = new UploadFeedback.Meter();
                 var progress = new Progress<UploadProgress>(p =>
                 {
-                    if (_previewBar is { } bar2) bar2.Value = p.Fraction;
+                    if (_previewBar is { } bar2)
+                    {
+                        bar2.IsIndeterminate = false;
+                        bar2.Value = p.Fraction;
+                    }
                     if (_previewHint is { } hintBox2)
-                        hintBox2.Text = $"正在上传 {Path.GetFileName(path)}：{p.Fraction * 100:0}%";
+                        hintBox2.Text = $"{Path.GetFileName(path)}：{meter.Format(p)}";
                 });
 
-                var result = await OssUpload.UploadAsync(path, OssPurpose.Preview, progress);
+                // 阶段回调从线程池线程回来，先回 UI 线程再改控件
+                var token = previewCts.Token;
+                var result = await OssUpload.UploadAsync(path, OssPurpose.Preview, progress,
+                    token,
+                    (text, indeterminate) => SubmitUpload.RunStage((t, i) =>
+                    {
+                        if (_previewHint is { } hintBox3) hintBox3.Text = $"{Path.GetFileName(path)}：{t}";
+                        if (_previewBar is { } bar3) bar3.IsIndeterminate = i;
+                    }, text, indeterminate));
                 if (!_draft.Previews.Contains(result.Url)) _draft.Previews.Add(result.Url);
 
-                if (_previewHint is { } hintBox3)
-                    hintBox3.Text = result.OrphanMinutes > 0
+                if (_previewHint is { } hintBox4)
+                    hintBox4.Text = result.OrphanMinutes > 0
                         ? $"已上传 {_draft.Previews.Count} 张，请在 {result.OrphanMinutes} 分钟内完成提交，否则会被自动清理。"
                         : $"已上传 {_draft.Previews.Count} 张。";
                 RefreshPreviewList();
             }
+
+            if (previewCts.IsCancellationRequested)
+                ShowPreviewHint("已取消上传，未传完的预览图可以重新选择再传。", error: false);
         }
         catch (OssUploadException ex)
         {
-            ShowPreviewHint(SubmitUpload.DescribeError(ex), error: true);
+            // 用户点了「取消上传」时 OssUpload 抛的是 Aborted：这条按「可重新选择」提示，
+            // 与上面循环后的检查同一句口径（V14）。
+            ShowPreviewHint(
+                ex.Code == OssUploadErrorCode.Aborted
+                    ? "已取消上传，未传完的预览图可以重新选择再传。"
+                    : PreviewErrorText(ex),
+                error: ex.Code != OssUploadErrorCode.Aborted);
             AppLog.Warning("submit", $"上传失败｜用途={OssPurpose.Preview}｜{ex.Code}｜{ex.Message}");
         }
         catch (Exception ex)
@@ -239,11 +286,27 @@ public sealed partial class SubmitExtraPage : UserControl
         }
         finally
         {
-            if (_previewBar is { } bar3) bar3.IsVisible = false;
+            _previewBusy = false;
+            try { _previewCts?.Dispose(); } catch { /* 已释放 */ }
+            _previewCts = null;
+            if (_previewBar is { } bar3)
+            {
+                bar3.IsVisible = false;
+                bar3.IsIndeterminate = false;
+            }
             if (_previewUploadButton is { } button)
+            {
+                button.IsEnabled = true;
                 button.Content = _draft.Previews.Count >= SubmitDraft.MaxPreviews ? "已满 5 张" : "上传预览图";
+            }
         }
     }
+
+    /// <summary>预览图上传失败的文案（比通用文案多一条「图片超过上限，请压缩后重试」）。</summary>
+    private static string PreviewErrorText(OssUploadException ex)
+        => ex.Code == OssUploadErrorCode.TooLarge
+            ? "图片超过上限，请压缩后重试。"
+            : SubmitUpload.DescribeError(ex);
 
     /// <summary>移除一张已传的预览图。</summary>
     private void PreviewRemove_Click(string url)
@@ -259,7 +322,9 @@ public sealed partial class SubmitExtraPage : UserControl
         if (_previewList is null || _previewUploadButton is null) return;
 
         _previewList.Children.Clear();
-        _previewUploadButton.Content = _draft.Previews.Count >= SubmitDraft.MaxPreviews ? "已满 5 张" : "上传预览图";
+        // 上传期间按钮是「取消上传」，别被列表刷新改回「上传预览图」
+        if (!_previewBusy)
+            _previewUploadButton.Content = _draft.Previews.Count >= SubmitDraft.MaxPreviews ? "已满 5 张" : "上传预览图";
 
         foreach (var url in _draft.Previews)
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -19,10 +21,9 @@ namespace ClassSoftwareHub.Desktop.Views.Submit.Steps;
 /// </para>
 ///
 /// <para>
-/// ⚠️ 移植说明：本站上传（OSS 直传）这一版**没有接**，只支持填直链。
-/// 上游那张卡上的「上传」按钮依赖 <see cref="OssUpload"/> 的分片协议与进度回填，
-/// 等向导整体跑通后再单独接 —— 先保证「手动填链接」这条主路可用。
-/// 体积、备注、下载方式、校验值四项沿用草稿模型，只是收在「更多选项」里。
+/// ⚠️ 移植说明：本站上传（OSS 直传）原版没接，只支持填直链；2026-12-18 对齐上游 dv1.2.5 补齐：
+/// 上传按钮走 <see cref="OssUpload"/>、进度条带速度 / 剩余时间、上传中按钮变「取消上传」、
+/// 成功且体积为空时按文件体积回填。体积、备注、下载方式、校验值仍收在「更多选项」里。
 /// </para>
 /// </summary>
 public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
@@ -50,6 +51,18 @@ public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
     private readonly TextBlock _errorText;
 
     private readonly Dictionary<string, CheckBox> _platformBoxes = new();
+
+    /// <summary>每个下载项当前的上传取消源（自上游 dv1.2.5 对齐，V14）：上传中按钮是「取消上传」。</summary>
+    private readonly Dictionary<DownloadDraft, CancellationTokenSource> _uploadCts = new();
+
+    /// <summary>上传中的下载项（按引用判断，避免重建卡片后把在传那张弄丢）。</summary>
+    private readonly HashSet<DownloadDraft> _uploading = new();
+
+    /// <summary>每个下载项最新一张卡片上的上传按钮（卡片重建后旧按钮会失联，收尾时按它复位）。</summary>
+    private readonly Dictionary<DownloadDraft, Button> _uploadButtons = new();
+
+    /// <summary>上传成功时卡片已被重建、但还有别的上传在跑：等它们收尾后再重铺一次卡片。</summary>
+    private bool _rebuildAfterUpload;
 
     /// <summary>输入框的延迟绑定收集器（见 <see cref="DeferredBindings"/>）。</summary>
     private readonly DeferredBindings _bindings = new();
@@ -181,6 +194,15 @@ public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
             return;
         }
 
+        // 这一项若正在上传：先取消，再清掉它的上传状态（否则会留在 _uploading 里挡别的卡片收尾）
+        if (_uploadCts.TryGetValue(item, out var cts))
+        {
+            try { cts.Cancel(); } catch { /* 已结束 / 已释放 */ }
+            _uploadCts.Remove(item);
+        }
+        _uploading.Remove(item);
+        _uploadButtons.Remove(item);
+
         _draft.Downloads.Remove(item);
         RebuildDownloads();
     }
@@ -243,11 +265,13 @@ public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
 
         var uploadButton = new Button
         {
-            Content = "上传",
+            // 重建卡片时若这一项正在上传，按钮要恢复成「取消上传」（V14）
+            Content = _uploading.Contains(item) ? "取消上传" : "上传",
             MinWidth = 90,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(10, 0, 0, 0),
         };
+        _uploadButtons[item] = uploadButton;
 
         var (uploadBar, uploadHint) = SubmitUpload.MakeProgressRow();
 
@@ -269,34 +293,9 @@ public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
         urlGroup.Children.Add(SubmitUpload.WrapProgress(uploadBar, uploadHint));
         inner.Children.Add(urlGroup);
 
-        // 上传成功后回填 oss:// 键并把下载方式显式设成「文件直链」——
-        // oss:// 推断不出类型，停在「自动识别」会被当成网页跳转。
-        uploadButton.Click += async (_, _) =>
-        {
-            var path = await SubmitUpload.PickFileAsync(
-                this, "选择要上传到本站的文件",
-                new List<FilePickerFileType> { SubmitUpload.Filters.AnyFile });
-
-            if (path is null) return;
-
-            await SubmitUpload.UploadAsync(
-                this, path, OssPurpose.File, uploadButton, uploadBar, uploadHint,
-                result =>
-                {
-                    item.Url = result.Url;
-                    item.Kind = "file";
-                    urlBox.Text = result.Url;
-                    urlBox.IsReadOnly = true;
-                    RebuildDownloads();
-                    ClearError();
-                });
-        };
-
-        // 更多选项（默认折叠）：体积 / 备注 / 下载方式 / 校验值
-        var more = new StackPanel { Spacing = 10, IsVisible = false };
-        more.Children.Add(SubmitExtraPage.TwoColumns(
-            FieldOf("体积", "如 1.6 MB", () => item.Size, v => item.Size = v),
-            FieldOf("备注", "如 便携版", () => item.Note, v => item.Note = v)));
+        // 「体积」输入框与「下载方式」下拉要先建好：上传成功后要就地同步它们（V15）
+        var sizeBox = new TextBox { Watermark = "如 1.6 MB", Text = item.Size };
+        TextBoxBinding.Bind(_bindings, sizeBox, v => { item.Size = v ?? ""; ClearError(); });
 
         var kindCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         kindCombo.Items.Add(new ComboBoxItem { Content = "自动识别", Tag = "" });
@@ -312,6 +311,90 @@ public sealed partial class SubmitPackagePage : UserControl, ISubmitStep
                 _ = ci;
             }
         };
+
+        // 上传成功后回填 oss:// 键并把下载方式显式设成「文件直链」——
+        // oss:// 推断不出类型，停在「自动识别」会被当成网页跳转。
+        uploadButton.Click += async (_, _) =>
+        {
+            // 上传中这颗按钮是「取消」：直接取消当前上传，卡片回到可重新选择文件的状态（V14）
+            if (_uploading.Contains(item))
+            {
+                try { _uploadCts.TryGetValue(item, out var running); running?.Cancel(); } catch { /* 已结束 / 已释放就当无事发生 */ }
+                return;
+            }
+
+            var path = await SubmitUpload.PickFileAsync(
+                this, "选择要上传到本站的文件",
+                new List<FilePickerFileType> { SubmitUpload.Filters.AnyFile });
+
+            if (path is null) return;
+
+            // 总体积先取本地文件长度兜底；进度回调回来时再用 p.Total 覆盖（两者应一致）
+            long totalBytes = 0;
+            try { totalBytes = new FileInfo(path).Length; } catch { /* 拿不到就看进度回调 */ }
+            using var cts = new CancellationTokenSource();
+            _uploadCts[item] = cts;
+            _uploading.Add(item);
+            uploadButton.Content = "取消上传";
+            uploadHint.IsVisible = true;
+            uploadHint.Text = "正在准备上传…";
+            var cardStale = false;
+
+            try
+            {
+                await SubmitUpload.UploadAsync(
+                    this, path, OssPurpose.File, uploadButton, uploadBar, uploadHint,
+                    result =>
+                    {
+                        // 成功：就地回填（不整卡重建，免得把这次的「已上传」提示连控件一起换掉）。
+                        _uploading.Remove(item);
+                        _uploadCts.Remove(item);
+                        item.Url = result.Url;
+                        item.Kind = "file";
+                        // 成功且体积为空时回填 HumanSize(totalBytes)（自上游 dv1.2.5 对齐，V15）
+                        if (string.IsNullOrWhiteSpace(item.Size) && totalBytes > 0)
+                            item.Size = SubmitUpload.HumanSize(totalBytes);
+                        sizeBox.Text = item.Size;
+                        urlBox.Text = result.Url;
+                        urlBox.IsReadOnly = true;
+                        kindCombo.SelectedIndex = item.KindIndex;
+                        ClearError();
+                        // 期间若因增删别的下载项重建过卡片，旧卡片已不在树上：等所有上传收尾后重铺
+                        cardStale = _uploadButtons.TryGetValue(item, out var currentBtn)
+                                    && !ReferenceEquals(currentBtn, uploadButton);
+                        if (cardStale && _uploading.Count == 0) RebuildDownloads();
+                        else if (cardStale) _rebuildAfterUpload = true;
+                    },
+                    cts.Token,
+                    stageText: (text, indeterminate) => SubmitUpload.ApplyStage(uploadHint, uploadBar, text, indeterminate),
+                    manageButton: false,
+                    onTotal: total => totalBytes = total);
+            }
+            finally
+            {
+                // 成功后已在 onDone 里脱掉「上传中」；这里幂等收尾。
+                _uploading.Remove(item);
+                _uploadCts.Remove(item);
+                // 期间若因增删别的下载项重建过卡片，旧按钮已不在树上：复位最新那张卡片的按钮
+                if (!cardStale)
+                {
+                    uploadButton.Content = "上传";
+                    uploadButton.IsEnabled = true;
+                }
+                else if (_uploading.Count == 0 && _rebuildAfterUpload)
+                {
+                    _rebuildAfterUpload = false;
+                    RebuildDownloads();
+                }
+            }
+        };
+
+        // 更多选项（默认折叠）：体积 / 备注 / 下载方式 / 校验值
+        var more = new StackPanel { Spacing = 10, IsVisible = false };
+        more.Children.Add(SubmitExtraPage.TwoColumns(
+            Labelled("体积", sizeBox),
+            FieldOf("备注", "如 便携版", () => item.Note, v => item.Note = v)));
+
         more.Children.Add(Labelled("下载方式", kindCombo));
 
         var hashBox = new TextBox { Watermark = "选填，支持 MD5 / SHA-1 / SHA-256 等", Text = item.Hash };

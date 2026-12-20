@@ -165,7 +165,10 @@ public sealed partial class MiniTimer : UserControl
 
     /// <summary>全屏：把当前倒计时交给全屏窗口，跟着一起走（关闭全屏不影响这里的计时）。</summary>
     private void Fullscreen_Click(object? sender, RoutedEventArgs e)
-        => Views.TimerFullscreenWindow.Show(() => _remainMs, () => _totalMs, () => _running);
+    {
+        Views.TimerFullscreenWindow.Show(() => _remainMs, () => _totalMs, () => _running);
+        Views.ToolPaletteWindow.HidePalette();
+    }
 
     private void Reset_Click(object? sender, RoutedEventArgs e)
     {

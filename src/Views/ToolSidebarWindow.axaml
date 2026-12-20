@@ -69,7 +69,7 @@
                     <!-- 展开状态 -->
                     <Grid x:Name="ExpandedView" IsVisible="False">
                         <Grid x:Name="ExpandedStack" Margin="5,5,5,6"
-                              RowDefinitions="Auto,*,Auto,Auto">
+                              RowDefinitions="Auto,*">
 
                             <StackPanel x:Name="TitleRow" Grid.Row="0" Orientation="Horizontal" Spacing="4"
                                         HorizontalAlignment="Center" Opacity="0.7" Margin="0,2,0,5">
@@ -86,26 +86,48 @@
                             </StackPanel>
 
                             <!--
-                              工具按钮由代码按「侧边布局」里的模块清单生成（见 BuildToolButtons）。
-                              模块多了就在这块里**滚动**（面板本身不会无限往长里长）。
-                              ⚠️ 底排固定在第 3 行：按钮增加到五颗后若仍用 StackPanel 顺序排，
-                                 工具区会把底排挤出面板，「隐藏 / 打开应用」就点不到了。
+                              工具区 / 快捷应用独立栏共用这一块 Grid（自上游 dv1.2.5 移植）：
+                                贴左右边·默认       左列快捷应用栏（整列贯穿）+ 右列 工具 / 分隔线 / 底排
+                                贴左右边·在工具上方 上方快捷应用栏 + 下方 工具 / 分隔线 / 底排
+                                贴上/下边（横条）   工具 / 快捷应用 / 分隔线 / 底排，自上而下四段
+                              行列归属全部在 ApplyBodyLayout 里切；⛔ 不搬控件（会丢滚动位置和焦点）。
                             -->
-                            <ScrollViewer x:Name="ToolsScroll" Grid.Row="1"
-                                          VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <!-- 原 VerticalScrollMode/HorizontalScrollMode 为 WinUI 触摸属性，Avalonia 无此属性，删除 -->
-                                <StackPanel x:Name="ToolStack" Orientation="Vertical" Spacing="3" />
-                            </ScrollViewer>
+                            <Grid x:Name="BodyArea" Grid.Row="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="SoftwarePane" Grid.Row="0" Grid.Column="0"
+                                        IsVisible="False" BorderThickness="0,0,1,0"
+                                        BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                                    <ScrollViewer x:Name="SoftwareScroll"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="SoftwareStack" Orientation="Vertical" Spacing="3" />
+                                    </ScrollViewer>
+                                </Border>
 
-                            <Border x:Name="Sep" Grid.Row="2" Height="1" Margin="2,3,2,3" Opacity="0.2"
-                                    Background="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <ScrollViewer x:Name="ToolsScroll" Grid.Row="0" Grid.Column="1"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <!-- 原 VerticalScrollMode/HorizontalScrollMode 为 WinUI 触摸属性，Avalonia 无此属性，删除 -->
+                                    <StackPanel x:Name="ToolStack" Orientation="Vertical" Spacing="3" />
+                                </ScrollViewer>
 
-                            <!--
-                              底下这几个按钮。内容由代码按贴的边决定（ApplyFooterContent）：
-                              贴左右（竖条）= 图标在上、文字在下；贴上/下（横条）= 左图标、右文字（横条矮，竖排会被裁）。
-                            -->
-                            <StackPanel x:Name="FooterStack" Grid.Row="3" Orientation="Vertical" Spacing="2">
+                                <Border x:Name="Sep" Grid.Row="2" Grid.Column="1" Height="1" Margin="2,3,2,3" Opacity="0.2"
+                                        Background="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                                <!--
+                                  底下这几个按钮。内容由代码按贴的边决定（ApplyFooterContent）：
+                                  贴左右（竖条）= 图标在上、文字在下；贴上/下（横条）= 左图标、右文字（横条矮，竖排会被裁）。
+                                -->
+                                <StackPanel x:Name="FooterStack" Grid.Row="3" Grid.Column="1" Orientation="Vertical" Spacing="2">
                                 <Button x:Name="FoldButton" Click="Collapse_Click" MinWidth="0" MinHeight="44"
                                         Padding="0,6" Background="Transparent" BorderThickness="0"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -130,6 +152,7 @@
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                         ToolTip.Tip="打开应用主界面（主窗口在托盘里或最小化时，点它叫出来）" />
                             </StackPanel>
+                        </Grid>
                         </Grid>
 
                         <!--

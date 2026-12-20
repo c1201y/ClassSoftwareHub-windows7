@@ -11,6 +11,7 @@
 //   ⚠️ 本文件依赖主控负责的 MainWindow 提供：public ExitApp()、NotifyUpdateReady(string)、
 //      NotifyBackgroundDownloadFailed(string,string)（上游 MainWindow 已有，随 MainWindow 同步补齐）。
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +22,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 using ClassSoftwareHub.Desktop.Core;
+using ClassSoftwareHub.Shared.Updating;
 
 namespace ClassSoftwareHub.Desktop.Services.Updating;
 
@@ -70,7 +72,13 @@ public static class UpdateFlow
         if (release.PublishedAt is { } when) detail += $"　·　{when.LocalDateTime:yyyy-MM-dd}";
         body.Children.Add(new TextBlock { Text = detail, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
 
-        if (!string.IsNullOrWhiteSpace(release.Notes))
+        // 「本次更新内容」：Release 正文是**发版文档原文**，里面有配图语法（![…](…)）、
+        // `# …版本发布` 大标题、首行那句下载提示、`## 其他内容` 之后的网站 / 爱发电 / 主页链接。
+        // 原样摆上去等于让用户读一遍发布页 —— 重点全被这些噪音淹了。
+        // 这里只抠「前言」小节的条目（发版文档开头那段要点摘要），逐条洗干净摆出来（自上游 SummarizeNotes 移植）。
+        // ⚠️ Nick 定：卡片上用**前言**，不用更新日志（后者是逐条流水账、还带作者署名）。
+        var items = SummarizeNotes(release.Notes);
+        if (items.Count > 0)
         {
             body.Children.Add(new TextBlock
             {
@@ -79,15 +87,19 @@ public static class UpdateFlow
                 Opacity = 0.7,
                 Margin = new Thickness(0, 4, 0, 0),
             });
-            body.Children.Add(new TextBlock
+
+            var itemsPanel = new StackPanel { Spacing = 3 };
+            foreach (var item in items)
             {
-                Text = release.Notes.Trim(),
-                FontSize = 12,
-                Opacity = 0.8,
-                TextWrapping = TextWrapping.Wrap,
-                MaxLines = 8,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+                itemsPanel.Children.Add(new TextBlock
+                {
+                    Text = "· " + item,
+                    FontSize = 12,
+                    Opacity = 0.8,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+            body.Children.Add(itemsPanel);
         }
 
         body.Children.Add(new TextBlock
@@ -243,6 +255,10 @@ public static class UpdateFlow
 
             status.Text = $"下载完成（{downloaded.VerifyNote}），正在安装：安装完成后应用将自动重新打开。";
 
+            // 先记下这次尝试的版本（自上游 main 2026-12-15 移植）：安装失败时应用已经退出，
+            // 下次启动据此跳过该版本，避免「失败 → 回滚 → 自动再装」死循环。
+            RollbackCache.WriteAttempt(release.Version);
+
             // ⚠️⚠️ RunInstaller 只是"安排"（它内部会先等约 3 秒才拉起安装程序），
             //    随后必须**立刻真的退出应用**：Inno 一启动就查 AppMutex，
             //    这时应用还在的话安装会被静默取消（详见 UpdateService.RunInstaller 注释）。
@@ -274,6 +290,144 @@ public static class UpdateFlow
             TryHide(dialog, closedByUser);
             return false;
         }
+    }
+
+    // ── 更新说明提炼（自上游 SummarizeNotes 移植，2026-12-18）────────────────
+
+    /// <summary>「本次更新内容」最多摆几条 —— 再多卡片就撑得没边了。</summary>
+    private const int NoteItemsMax = 4;
+
+    /// <summary>发版文档里小节的取用顺序（见 <see cref="SummarizeNotes"/>）。</summary>
+    private static readonly string[] NoteSections = { "前言", "更新日志" };
+
+    /// <summary>
+    /// 把 Release 正文（Markdown）压成「本次更新内容」该有的样子。
+    ///
+    /// 只收**小节里的条目**，优先级：`前言`（发版文档开头那段给用户看的要点摘要）
+    /// → `更新日志`（更早的文档体例 / 只有日志时）→ 全文洗干净取前几行。
+    ///
+    /// ⚠️ 卡片上要**前言**不要**更新日志** —— 前言三两句说完这一版干了什么，
+    ///    更新日志是逐条流水账（每条还带 `（作者[@TinyNick](…)）`），摆在弹窗里太长、也没重点。
+    /// ⚠️ 不要退回"把 Notes 原样摆出来"—— 正文里有配图语法、Markdown 标题、下载提示、
+    ///    以及「## 其他内容」下面那一堆网站 / 爱发电 / 主页链接，用户看的是更新要点，不是发布页。
+    /// </summary>
+    private static List<string> SummarizeNotes(string? notes)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(notes)) return result;
+
+        var lines = notes.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+        // ① 首选「前言」；没有这一节（更早的文档体例）再试「更新日志」
+        foreach (var section in NoteSections)
+        {
+            CollectSection(lines, section, result);
+            if (result.Count > 0) break;
+        }
+
+        // ② 退路：两个小节都没有 —— 全文洗干净，跳过配图与「## 其他内容」之后的链接堆
+        if (result.Count == 0)
+        {
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("##") && line.Contains("其他内容")) break;
+                if (line.Length == 0 || line.StartsWith("![")) continue;
+
+                var text = CleanNoteLine(line);
+                if (text.Length == 0) continue;
+
+                result.Add(text);
+                if (result.Count >= NoteItemsMax) break;
+            }
+        }
+
+        if (result.Count > NoteItemsMax)
+        {
+            var total = result.Count;
+            result = result.GetRange(0, NoteItemsMax);
+            result.Add($"……本次共 {total} 条，其余可在更新日志页查看。");
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 从 <paramref name="title"/> 这个小节里收条目，直到撞上下一个标题行（或「其他内容」那一段）。
+    /// 收获直接追加进 <paramref name="result"/>；这一节不存在时什么也不做。
+    ///
+    /// ⚠️ 发版文档的小节标题有两种写法 —— `## 前言` 与 `前言` + 下一行 `--`（下划线式），
+    ///    两种都要认，否则「更新日志」这四个字会被当成一条正文收进去。
+    /// </summary>
+    private static void CollectSection(string[] lines, string title, List<string> result)
+    {
+        var inSection = false;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            var bare = line.TrimStart('#').Trim();   // 剥掉开头的 # 再比标题
+
+            if (!inSection)
+            {
+                if (bare.StartsWith(title, StringComparison.Ordinal)) inSection = true;
+                continue;
+            }
+
+            // 小节到头了：下一个标题行（`## …` 或下划线式）/「其他内容」那一段
+            if (line.StartsWith("##") || bare.StartsWith("其他内容", StringComparison.Ordinal)) break;
+            if (IsHeadingUnderline(lines, i + 1)) break;
+            if (line.Length == 0 || line.StartsWith("--")) continue;
+
+            var text = CleanNoteLine(line);
+            if (text.Length > 0) result.Add(text);
+        }
+    }
+
+    /// <summary>
+    /// 第 <paramref name="index"/> 行是不是 Markdown 的"标题下划线"（`--…` / `==…`）。
+    /// ⚠️ 必须**紧邻**上一行才算 —— 分隔线 `---` 前面通常空一行，不能当标题。
+    /// </summary>
+    private static bool IsHeadingUnderline(string[] lines, int index)
+    {
+        if (index < 0 || index >= lines.Length) return false;
+
+        var next = lines[index].Trim();
+        if (next.Length < 2) return false;
+
+        foreach (var c in next)
+        {
+            if (c != '-' && c != '=') return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 洗掉一行 Markdown：去图片、去作者署名、链接只留文字、去行首的项目符号 / 井号 / 引用号。
+    /// 太长（发版文档里那些长句说明在卡片上摆不下）就截断。
+    /// </summary>
+    private static string CleanNoteLine(string line)
+    {
+        var s = line;
+
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"!\[[^\]]*\]\([^)]*\)", "");                  // 图片 → 去掉
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"（\s*作者\[[^\]]*\]\([^)]*\)\s*）", "");     // （作者[@xxx](url)）→ 去掉
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\[([^\]]*)\]\([^)]*\)", "$1");               // [文字](url) → 文字
+        s = s.TrimStart('-', '*', ' ', '>', '#').Trim();
+
+        // 发版文档「前言」的长条目在 90 字上下，上限给到 96 就能整条摆下、不截半句；
+        // 「更新日志」那种 150+ 字的长句才需要截，且下面会尽量断在句末。
+        const int MaxChars = 96;
+        if (s.Length > MaxChars)
+        {
+            var cut = s.Substring(0, MaxChars);
+
+            // 尽量断在句末标点，别把话截成半句（往回最多找 12 个字）
+            var stop = cut.LastIndexOfAny(new[] { '。', '；', '！', '？' });
+            s = stop >= MaxChars - 12 ? cut.Substring(0, stop + 1) : cut.TrimEnd() + "…";
+        }
+
+        return s;
     }
 
     private static void TryHide(ContentDialog dialog, bool alreadyClosed)
@@ -422,6 +576,10 @@ public static class UpdateFlow
 
         if (!await VerifyPendingPackageAsync(path)) return;
 
+        var attemptedVersion = App.Settings.Current.UpdatePendingTag ?? "";
+        if (attemptedVersion.Length == 0)
+            attemptedVersion = RollbackCache.VersionFromFileName(Path.GetFileName(path)) ?? "";
+
         if (auto)
         {
             WriteTrayRelaunchFlag();
@@ -436,7 +594,11 @@ public static class UpdateFlow
             App.Settings.Save();
         }
 
-        if (!await TryStartInstallerAsync(path)) return;
+        // 记下这次尝试的版本：装失败后下次启动据此写阻止标记，防「失败 → 回滚 → 自动再装」死循环。
+        RollbackCache.WriteAttempt(attemptedVersion);
+
+        // 自动装无窗口（/VERYSILENT）；用户手动点的保留进度条（/SILENT）。
+        if (!await TryStartInstallerAsync(path, quiet: auto)) return;
 
         await Task.Delay(400);       // 让 cmd 来得及把延迟启动安排下去，再走
         ExitAppNow();
@@ -460,6 +622,15 @@ public static class UpdateFlow
         // ⚠️ 一律先复核（目录约束 + 与记录哈希比对），不再只有「正好是待装包」才验：
         //    非待装包没有记录校验值时按旧版本放行并记日志，但绝不允许执行 updates 目录之外的路径。
         if (!await VerifyPendingPackageAsync(path)) return false;
+
+        // 记下这次尝试的版本（自上游 main 移植）：任务页里的包若正好是待装包就取待装标签，
+        // 否则从文件名解版本；装失败后下次启动据此写阻止标记。
+        var attemptedVersion = string.Equals(App.Settings.Current.UpdatePendingPath, path, StringComparison.OrdinalIgnoreCase)
+            ? (App.Settings.Current.UpdatePendingTag ?? "")
+            : "";
+        if (attemptedVersion.Length == 0)
+            attemptedVersion = RollbackCache.VersionFromFileName(Path.GetFileName(path)) ?? "";
+        RollbackCache.WriteAttempt(attemptedVersion);
 
         if (!await TryStartInstallerAsync(path)) return false;
 
@@ -568,11 +739,15 @@ public static class UpdateFlow
     /// **应用退了、什么都没装、用户还完全不知情**（正是报告里 HIGH-4/HIGH-5 的形态）。
     /// ⚠️ 这些方法的调用方里有 <c>async void</c> 事件处理器，异常绝不能漏出去。
     /// </summary>
-    private static async Task<bool> TryStartInstallerAsync(string installerPath)
+    /// <param name="quiet">
+    /// true = 无窗口安装（<c>/VERYSILENT</c>）。「下载完自动安装」「启动时安装」这两条路
+    /// 用户没点任何按钮，弹进度条反而像出了事；手动触发的安装保持 <c>/SILENT</c>。
+    /// </param>
+    private static async Task<bool> TryStartInstallerAsync(string installerPath, bool quiet = false)
     {
         try
         {
-            UpdateService.RunInstaller(installerPath);
+            UpdateService.RunInstaller(installerPath, quiet);
             return true;
         }
         catch (Exception ex)
@@ -687,6 +862,11 @@ public static class UpdateFlow
 
         Core.AppLog.Begin("update", $"启动时安装待装更新（无窗口）· {path}");
 
+        // 先记下这次尝试的版本：下面会清存档，清完就取不到了。
+        var attemptedVersion = s.UpdatePendingTag ?? "";
+        if (attemptedVersion.Length == 0)
+            attemptedVersion = RollbackCache.VersionFromFileName(Path.GetFileName(path)) ?? "";
+
         // 先清存档：安装失败也不会在下次启动时再退一次。
         s.UpdatePendingPath = "";
         s.UpdatePendingTag = "";
@@ -700,8 +880,13 @@ public static class UpdateFlow
         // 失败时该方法已把坏包删掉并清空待装标记，绝不执行未通过校验的安装包。
         if (!await VerifyPendingPackageAsync(path)) return false;
 
+        // 记下这次尝试的版本：装失败后下次启动据此写阻止标记，防「失败 → 回滚 → 自动再装」死循环。
+        // ⚠️ 复核通过之后才写：复核失败不会拉起安装器，不该留下"尝试记录"。
+        RollbackCache.WriteAttempt(attemptedVersion);
+
         // 这一趟是用户自己开的应用，装完要看到界面，所以**不**写「进托盘」标记。
-        if (!await TryStartInstallerAsync(path)) return false;
+        // 启动时安装一律无窗口（/VERYSILENT）：用户什么按钮都没点过。
+        if (!await TryStartInstallerAsync(path, quiet: true)) return false;
 
         ExitAppNow();
 
@@ -723,6 +908,9 @@ public static class UpdateFlow
     public static async Task InstallLocalAsync(string installerPath)
     {
         if (string.IsNullOrWhiteSpace(installerPath) || !File.Exists(installerPath)) return;
+
+        // 本地覆盖也记尝试版本：若包有问题装失败，下次启动会跳过这个版本，不再自动装回。
+        RollbackCache.WriteAttempt(RollbackCache.VersionFromFileName(Path.GetFileName(installerPath)) ?? "");
 
         if (!await TryStartInstallerAsync(installerPath)) return;
 

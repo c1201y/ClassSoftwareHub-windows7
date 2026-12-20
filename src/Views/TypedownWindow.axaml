@@ -12,7 +12,15 @@
       · 与 MarkdownWindow（旧写作窗）并存，不替换 —— 旧窗是 TextBox 自研实现，
         网页版出问题时用户仍有一条能用的路。
     -->
-    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}">
+    <!--
+      ⚠️ 拖放打开（自上游 dv1.2.5 移植，上游 TypedownWindow.xaml.cs:109-111 / 652-668）。
+         Avalonia 没有 WinUI 的 Root.AllowDrop，用 DragDrop 附加属性挂附加事件。
+         网页编辑器本体是独立 HWND 子窗口，不参与 Avalonia 的命中测试，所以拖到编辑区时
+         事件会落到根 Grid —— 这正好是我们要的行为（落点不区分编辑区/外壳，都按整窗打开处理）。
+    -->
+    <Grid x:Name="Root" Background="{DynamicResource ApplicationPageBackgroundThemeBrush}"
+          DragDrop.AllowDrop="True"
+          DragDrop.DragOver="Root_DragOver" DragDrop.Drop="Root_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="32" />
             <RowDefinition Height="Auto" />

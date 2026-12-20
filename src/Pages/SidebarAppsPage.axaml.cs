@@ -375,7 +375,42 @@ public sealed partial class SidebarAppsPage : PageBase
                 actions.Children.Add(open);
                 actions.Children.Add(edit);
                 actions.Children.Add(remove);
-                card.Content = actions;
+
+                // 全局热键录入（2026-12-19 补：服务层 HotkeyService 已接线逐应用注册，这里补上界面入口）。
+                // 格式与 HotkeyCombo.TryParse 一致（如 Ctrl+Alt+5）；留空保存 = 取消该应用的全局热键。
+                // ⚠️ 保存后走 App.MainWindow.ApplyHotkeys() 重新注册全部组合键（与设置页同一入口）。
+                var hotkeyBox = new TextBox
+                {
+                    Width = 150,
+                    MinHeight = 30,
+                    Watermark = "全局热键，如 Ctrl+Alt+5",
+                    Text = App.Settings.Current.SidebarAppHotkeys is { } map && map.TryGetValue(app.Id, out var hk) ? hk : "",
+                    Tag = app.Id,
+                };
+                ToolTip.SetTip(hotkeyBox, "全局热键（需在「设置 → 全局快捷键」打开总开关）。留空保存即清除。");
+                var saveHotkey = new Button { Content = "保存热键", Tag = (app.Id, hotkeyBox) };
+                saveHotkey.Click += SavePinnedHotkey_Click;
+                hotkeyBox.KeyDown += (_, e2) =>
+                {
+                    if (e2.Key != Key.Enter) return;
+                    e2.Handled = true;
+                    SavePinnedHotkey(app.Id, hotkeyBox);
+                };
+                var hotkeyRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+                hotkeyRow.Children.Add(new TextBlock
+                {
+                    Text = "全局热键",
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Opacity = 0.75,
+                });
+                hotkeyRow.Children.Add(hotkeyBox);
+                hotkeyRow.Children.Add(saveHotkey);
+
+                var body = new StackPanel();
+                body.Children.Add(actions);
+                body.Children.Add(hotkeyRow);
+                card.Content = body;
 
                 PinnedAppsPanel.Children.Add(card);
             }
@@ -492,6 +527,73 @@ public sealed partial class SidebarAppsPage : PageBase
 
         ToolSidebarWindow.ApplyModules();
         RefreshPinnedApps();
+    }
+
+    /// <summary>
+    /// 快捷应用卡片的「保存热键」：写入 <c>AppSettings.SidebarAppHotkeys</c>（应用 Id → 组合键文本），
+    /// 然后让主窗口按设置重新注册全部组合键（<see cref="MainWindow.ApplyHotkeys"/>）。
+    /// 格式校验复用 <see cref="HotkeyService"/> 的 <see cref="HotkeyCombo.TryParse"/>，
+    /// 留空 = 清除该应用的全局热键；非法格式不落盘，只在状态行提示。
+    /// </summary>
+    private void SavePinnedHotkey_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not ValueTuple<string, TextBox> tag) return;
+        SavePinnedHotkey(tag.Item1, tag.Item2);
+    }
+
+    private void SavePinnedHotkey(string appId, TextBox box)
+    {
+        try
+        {
+            var app = App.Settings.Current.PinnedApps.FirstOrDefault(a => a.Id == appId);
+            if (app is null) return;
+
+            var text = (box.Text ?? "").Trim();
+            var map = App.Settings.Current.SidebarAppHotkeys ??= new Dictionary<string, string>();
+
+            if (text.Length == 0)
+            {
+                map.Remove(appId);
+                App.Settings.Save();
+                App.MainWindow?.ApplyHotkeys();
+                PinnedStatusText.Text = $"已清除「{PinnedAppLauncher.DisplayName(app)}」的全局热键。";
+                return;
+            }
+
+            if (!HotkeyCombo.TryParse(text, out _, out var error))
+            {
+                PinnedStatusText.Text = "热键格式无效：" + (error ?? "请写成 Ctrl+Alt+5 这种形式");
+                return;
+            }
+
+            // 同一组合键被别的应用占用：直接拒绝（注册层也会报冲突，这里先给出更明确的提示）
+            foreach (var (otherId, other) in map)
+            {
+                if (otherId == appId || string.IsNullOrWhiteSpace(other)) continue;
+                if (!HotkeyCombo.TryParse(other, out var otherCombo, out _)) continue;
+                HotkeyCombo.TryParse(text, out var mine, out _);
+                if (otherCombo.Modifiers == mine.Modifiers && otherCombo.VirtualKey == mine.VirtualKey)
+                {
+                    PinnedStatusText.Text = "该热键已被另一个快捷应用占用。";
+                    return;
+                }
+            }
+
+            map[appId] = text;
+            App.Settings.Save();
+            App.MainWindow?.ApplyHotkeys();
+
+            var conflicts = App.MainWindow?.HotkeyConflicts;
+            PinnedStatusText.Text = conflicts is { Count: > 0 }
+                ? "热键已保存，但未生效：" + string.Join("；", conflicts)
+                : $"已保存「{PinnedAppLauncher.DisplayName(app)}」的全局热键：{text}" +
+                  (App.Settings.Current.HotkeysEnabled ? "" : "（全局快捷键总开关已关闭，开启后生效）");
+        }
+        catch (Exception ex)
+        {
+            PinnedStatusText.Text = "保存热键失败：" + ex.Message;
+            Core.AppLog.Catch("sidebar", "保存快捷应用热键", ex);
+        }
     }
 
     /// <summary>卡片上的「打开」：直接启动这条快捷应用，失败原因显示在状态行。</summary>

@@ -105,7 +105,7 @@
                          不作为网站版本的附属品展示。 -->
                     <TextBlock x:Name="ShellVersionText" FontSize="28" FontWeight="Bold" />
                     <!-- 应用代号：只显示英文代号本身，不加「代号」等中文前缀。 -->
-                    <TextBlock x:Name="CodeNameText" Text="Synesthesia" FontSize="28" FontWeight="Bold"
+                    <TextBlock x:Name="CodeNameText" Text="Sirius" FontSize="28" FontWeight="Bold"
                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 </StackPanel>
             </Grid>
@@ -140,21 +140,27 @@
                      内容列已放宽到 1200，这里改成不再单独设上限，跟着内容列走，
                      免得以后调内容列时又出现「视口被另一个更小的上限偷偷卡住」。 -->
                 <Border Grid.Row="1" x:Name="RecommendViewport" HorizontalAlignment="Stretch"
-                        VerticalAlignment="Top" Background="Transparent"
+                        VerticalAlignment="Top" Background="Transparent" ClipToBounds="True"
                         PointerWheelChanged="Recommend_Wheel"
                         PointerEntered="Recommend_PointerEntered" PointerExited="Recommend_PointerExited">
-                    <Grid ColumnDefinitions="*,132">
-                        <StackPanel Grid.Column="0" x:Name="RecommendStrip" Orientation="Horizontal" Spacing="12"
+                    <!-- 推荐条铺满内容列全宽（和下面的快速开始卡右缘对齐）；
+                         「更多应用」叠在右端显示，不再常驻占掉 132 宽的列 —— 那会在右侧留出一条
+                         空白，和下方卡片右缘差一截（2026-12-20 用户截图反馈）。
+                         裁剪交给 ClipToBounds（按容器实际高度），不再手写固定高度的矩形 Clip：
+                         手写 RecommendTopH + 60 = 188 比卡片实高（约 200）矮，把卡片底边和圆角切掉了。 -->
+                    <Grid>
+                        <StackPanel x:Name="RecommendStrip" Orientation="Horizontal" Spacing="12"
                                     HorizontalAlignment="Left" VerticalAlignment="Top">
                             <StackPanel.RenderTransform>
                                 <TranslateTransform />
                             </StackPanel.RenderTransform>
                         </StackPanel>
 
-                        <!-- 滚到最右停 10 秒时出现；平时不占位（列宽固定，条不会重新排） -->
-                        <Button Grid.Column="1" x:Name="RecommendMore" Click="Recommend_More_Click"
-                                IsVisible="False" Margin="12,0,0,0" HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch" CornerRadius="10"
+                        <!-- 滚到最右停 10 秒时出现；平时不占位（IsVisible=False 时不参与布局） -->
+                        <Button x:Name="RecommendMore" Click="Recommend_More_Click"
+                                IsVisible="False" Width="132" Margin="12,0,0,0"
+                                HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                                CornerRadius="10"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                 FontSize="13">
                             <StackPanel Spacing="6" HorizontalAlignment="Center">
@@ -267,7 +273,8 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="tools" CornerRadius="8" Padding="14,18"
+                <!-- 自上游 1.2.5：这里改为「课堂工具」独立卡（Tag=tools-classroom → 课堂工具分组）。 -->
+                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="tools-classroom" CornerRadius="8" Padding="14,18"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Tapped="Card_Tapped">
@@ -279,8 +286,8 @@
                         </Grid.ColumnDefinitions>
                         <fa:FontIcon Glyph="&#xE71D;" FontSize="20" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
-                            <TextBlock Text="内置工具" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="常用小工具集合" FontSize="12" Opacity="0.65" />
+                            <TextBlock Text="课堂工具" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="抽号、计时、时钟与学科工具" FontSize="12" Opacity="0.65" />
                         </StackPanel>
                         <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                     </Grid>
@@ -288,61 +295,10 @@
             </Grid>
 
             <!--
-              教室喊话 / 函数图像（自上游 1.8 补）：
-              这两项在导航栏里是**一级功能项**（喊话是从工具里提出来的，函数图像是 Standalone），
-              首页一直没给卡片，用户从首页根本看不到它们。放在第二排 —— 只排在「下载首页」之后，
-              其余卡片依次下移。
-              标签就是导航用的那个 tag（announce / function-plot），不要另起名字：
-                 function-plot 交给 NavigateTagCore 按 Id 反查工具表，才能走载体选择（Web 优先、原生兜底）。
+              第二排：侧边布局 / 电教指南库（自上游 1.2.5 调整：教室喊话的首页入口撤下，
+              电教指南库升为一级页面后补一张卡）。
+              标签就是导航用的那个 tag（sidebar / docs），不要另起名字。
             -->
-            <Grid Margin="0,8,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <Border Grid.Column="0" Classes="card" Tag="docs" CornerRadius="8" Padding="14,18"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                        Tapped="Card_Tapped">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <fa:FontIcon Glyph="&#xE8A0;" FontSize="20" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
-                            <TextBlock Text="电教指南库" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="电脑优化与使用技巧" FontSize="12" Opacity="0.65" />
-                        </StackPanel>
-                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
-                    </Grid>
-                </Border>
-
-                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="function-plot" CornerRadius="8" Padding="14,18"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                        Tapped="Card_Tapped">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <fa:FontIcon Glyph="&#xE9D2;" FontSize="20" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
-                            <TextBlock Text="函数图像" FontSize="14" FontWeight="SemiBold" />
-                            <!-- 上游写的是「函数曲线、圆锥曲线与几何作图」（网页版能力）；本地这一页是原生
-                                 函数曲线 + 闭式性质分析，没有几何作图，副标题按本机实际能力写。 -->
-                            <TextBlock Text="函数曲线绘制与性质分析" FontSize="12" Opacity="0.65" />
-                        </StackPanel>
-                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <!-- 第三行快速入口：侧边布局 / 实验性功能（跟上面一排同样的两张等大卡片、同样的图标口径） -->
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -368,12 +324,7 @@
                     </Grid>
                 </Border>
 
-                <!--
-                  实验性功能卡片故意不列它下面有什么：
-                  首页只提示"这里有一组还没成熟的功能"，具体内容进去看，
-                  副标题保持中性口径，不剧透任何条目名。
-                -->
-                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="tools" CornerRadius="8" Padding="14,18"
+                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="docs" CornerRadius="8" Padding="14,18"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Tapped="Card_Tapped">
@@ -383,10 +334,113 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <fa:FontIcon Glyph="&#xE71D;" FontSize="20" VerticalAlignment="Center" />
+                        <fa:FontIcon Glyph="&#xE8A5;" FontSize="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="电教指南库" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="电脑优化与使用技巧" FontSize="12" Opacity="0.65" />
+                        </StackPanel>
+                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!--
+              第三排：Hub AI / 实用工具（自上游 1.2.5 调整：实用工具升为一级分组后补Hub AI 卡）。
+              Hub AI 副标沿用上游口径（电脑顾问，不写 Agent）：查看本机状况并给出建议。
+            -->
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Classes="card" Tag="hubai" CornerRadius="8" Padding="14,18"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Tapped="Card_Tapped">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <fa:FontIcon Glyph="&#xE8BD;" FontSize="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="Hub AI" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="查看本机状况并给出建议" FontSize="12" Opacity="0.65" />
+                        </StackPanel>
+                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
+                    </Grid>
+                </Border>
+
+                <!-- 「实用工具」卡：自上游 1.2.5 起 Tag=tools-utility，导航到独立的实用工具分组
+                     （此前是 Tag="tools" → 固定进课堂工具组）。 -->
+                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="tools-utility" CornerRadius="8" Padding="14,18"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Tapped="Card_Tapped">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <fa:FontIcon Glyph="&#xE8B7;" FontSize="20" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
                             <TextBlock Text="实用工具" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="抽号、计时、取色、编码等" FontSize="12" Opacity="0.65" />
+                            <TextBlock Text="二维码、Markdown 与图片取色" FontSize="12" Opacity="0.65" />
+                        </StackPanel>
+                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!--
+              第四排：系统工具 / 函数图像（自上游 1.2.5 调整）。
+              ⚠️ 标签就是导航用的那个 tag（tools-system / function-plot），别另起名字：
+                 function-plot 交给 NavigateTagCore 按 Id 反查工具表，才能走载体选择（Web 优先、原生兜底）。
+            -->
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Classes="card" Tag="tools-system" CornerRadius="8" Padding="14,18"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Tapped="Card_Tapped">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <fa:FontIcon Glyph="&#xE945;" FontSize="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="系统工具" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="取色、编码、关机与磁盘空间" FontSize="12" Opacity="0.65" />
+                        </StackPanel>
+                        <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="1" Margin="8,0,0,0" Classes="card" Tag="function-plot" CornerRadius="8" Padding="14,18"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Tapped="Card_Tapped">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <fa:FontIcon Glyph="&#xE9D2;" FontSize="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="函数图像" FontSize="14" FontWeight="SemiBold" />
+                            <!-- 上游写的是「函数曲线、圆锥曲线与几何作图」（网页版能力）；本地这一页是原生
+                                 函数曲线 + 闭式性质分析，没有几何作图，副标题按本机实际能力写。 -->
+                            <TextBlock Text="函数曲线绘制与性质分析" FontSize="12" Opacity="0.65" />
                         </StackPanel>
                         <fa:FontIcon Grid.Column="2" Margin="16,0,0,0" Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                     </Grid>

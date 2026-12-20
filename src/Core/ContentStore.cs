@@ -323,6 +323,23 @@ public sealed class ContentStore
                     }
                 }
 
+                // 预览图（自上游 dv1.2.5-insider1.1 对齐，2026-12-19）：服务端给的是 /api/preview?k=…
+                // 规范地址，只收 http(s) 绝对地址，去重，最多 5 张（与投稿侧上限一致）。
+                if (root.TryGetProperty("previews", out var previews) && previews.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var preview in previews.EnumerateArray())
+                    {
+                        if (preview.ValueKind != JsonValueKind.String) continue;
+
+                        var url = (preview.GetString() ?? "").Trim();
+                        if (url.Length == 0 || app.Previews.Contains(url) || app.Previews.Count >= 5) continue;
+                        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) continue;
+                        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) continue;
+
+                        app.Previews.Add(url);
+                    }
+                }
+
                 if (root.TryGetProperty("downloads", out var downloads) && downloads.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var d in downloads.EnumerateArray())

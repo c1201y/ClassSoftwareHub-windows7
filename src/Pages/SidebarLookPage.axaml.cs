@@ -183,6 +183,25 @@ public sealed partial class SidebarLookPage : PageBase
         if (s.SidebarEnabled) ToolSidebarWindow.ApplySetting();
     }
     /// <summary>
+    /// 「快捷应用的位置」：工具左侧（left）/ 工具上方（top）—— 对应
+    /// <see cref="AppSettings.SidebarPinnedPosition"/>（自上游 dv1.2.5 移植）。
+    /// ⚠️ 直接改设置并重建侧边栏（<see cref="ToolSidebarWindow.ApplyModules"/>：重建磁贴 +
+    ///    重切行列归属 + 重新量尺寸），否则已展开的那条要收起再展开才变。
+    /// </summary>
+    private void SidebarPinnedPosition_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_toolSync) return;
+        if (SidebarPinnedPositionCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string tag) return;
+
+        var value = tag == "top" ? "top" : "left";
+        if (string.Equals(App.Settings.Current.SidebarPinnedPosition, value, StringComparison.Ordinal)) return;
+
+        App.Settings.Current.SidebarPinnedPosition = value;
+        App.Settings.Save();
+
+        if (App.Settings.Current.SidebarEnabled) ToolSidebarWindow.ApplyModules();
+    }
+    /// <summary>
     /// 「动画方案 → 落位收尾」切换。
     /// ⚠️ 立即生效、**不需要重建任何东西**：<see cref="_dropDip"/> 只在下一次 <see cref="SettleGhost"/> 里被读一次。
     /// </summary>
@@ -466,6 +485,7 @@ public sealed partial class SidebarLookPage : PageBase
         if (s.SidebarTopMostMode is not ("startup" or "change" or "fast")) { s.SidebarTopMostMode = "change"; App.Settings.Save(); }
         if (s.SidebarPanelStyle is not ("classic" or "grid")) { s.SidebarPanelStyle = "classic"; App.Settings.Save(); }
         if (s.SidebarCollapsedStyle is not ("grip" or "line")) { s.SidebarCollapsedStyle = "grip"; App.Settings.Save(); }
+        if (s.SidebarPinnedPosition is not ("left" or "top")) { s.SidebarPinnedPosition = "left"; App.Settings.Save(); }
 
         var collapsedLen = s.SidebarCollapsedLength;
         if (collapsedLen != 0
@@ -514,6 +534,11 @@ public sealed partial class SidebarLookPage : PageBase
             {
                 var index = s.SidebarMode == "free" ? 1 : 0;
                 if (SidebarModeCombo.SelectedIndex != index) SidebarModeCombo.SelectedIndex = index;
+            }
+            if (SidebarPinnedPositionCombo is not null)
+            {
+                var index = string.Equals(s.SidebarPinnedPosition, "top", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                if (SidebarPinnedPositionCombo.SelectedIndex != index) SidebarPinnedPositionCombo.SelectedIndex = index;
             }
             if (DropAnimCombo is not null)
             {

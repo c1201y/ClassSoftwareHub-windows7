@@ -388,7 +388,8 @@ public static class AnnounceService
             try
             {
                 var s = SharedConfig.Current;
-                AnnounceWindow.Show(msg, quiet: s.AnnounceQuietMode, speak: s.AnnounceSpeakText);
+                AnnounceWindow.Show(msg, quiet: s.AnnounceQuietMode, speak: s.AnnounceSpeakText,
+                    record: true, channel: via);
             }
             catch (Exception ex)
             {

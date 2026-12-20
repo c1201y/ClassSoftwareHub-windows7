@@ -10,25 +10,41 @@
       Markdown / 纯文本 / docx 自己解析；PDF 在 Win7 上没法内嵌预览 → 交给系统默认程序（见 DocView）。
       正文文件来自本机缓存（无扩展名），首次打开时才下载。
 
-      版式（2026-11-02 上游改）：照 AutoShutdownPage / WelcomePage 的骨架 ——
-      ScrollViewer 在最外层，里面放带 Margin 的 Grid，再用「三列 Grid」把正文钉在中间 960 宽。
-      ⛔ 别写成「Grid 包 ScrollViewer」：那样正文会被 ScrollViewer 居中，宽屏下整块右移；
-        也别给正文 StackPanel 写 HorizontalAlignment="Left"：Left 会把它收缩到内容自然宽度。
+      版式（对齐上游 dv1.2.5-insider1.1，2026-12-05 改）：CNEL 来源时左侧给一列文档导航，右侧放正文；
+      正文不再钉 960 宽 —— 原来宽屏下两边留一大片空白，读起来像手机页面。
+      顶部仍是 ScrollViewer 在最外层，⛔ 别写成「Grid 包 ScrollViewer」：
+      那样正文会被 ScrollViewer 居中，宽屏下整块右移。
 
       移植适配：Visibility → IsVisible；IsTextSelectionEnabled → SelectableTextBlock；
-               ContentControl 保持原样（Avalonia 有同名控件）。
+               ContentControl 保持原样（Avalonia 有同名控件）；左侧目录是普通 StackPanel（代码生成行）。
     -->
-    <Grid Background="Transparent">
-        <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto"
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.ColumnDefinitions>
+            <!-- 列宽由代码改（CNEL 才展开）：RootGrid.ColumnDefinitions[0].Width。 -->
+            <ColumnDefinition Width="0" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 左侧文档导航（仅 CNEL）：进文章页后还能直接翻下一篇，不用退回总览 -->
+        <Grid x:Name="SidePane" Grid.Column="0" IsVisible="False" Margin="20,32,10,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 上游 xaml 只有「全部文章」标题 + 代码生成的文档行；分组行由 AddNavNode 生成。 -->
+            <TextBlock Text="全部文章" FontSize="11.5" Opacity="0.55" Margin="6,0,0,8" />
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="DocList" Spacing="1" Margin="0,0,10,24" />
+            </ScrollViewer>
+        </Grid>
+
+        <ScrollViewer x:Name="BodyScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <Grid Margin="24,32,24,56">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="24" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="24" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="1" MaxWidth="960">
+                <StackPanel>
                     <SelectableTextBlock x:Name="TitleText" FontSize="28" FontWeight="Bold"
                                          TextWrapping="Wrap" />
 
@@ -39,11 +55,11 @@
                         <Button x:Name="SourceButton" Click="Source_Click">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <fa:FontIcon Glyph="&#xE8A0;" FontSize="13" />
-                                <TextBlock Text="查看源文件" />
+                                <TextBlock x:Name="SourceButtonText" Text="查看源文件" />
                             </StackPanel>
                         </Button>
 
-                        <Button Click="Submit_Click">
+                        <Button x:Name="SubmitButton" Click="Submit_Click">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <fa:FontIcon Glyph="&#xE898;" FontSize="13" />
                                 <TextBlock Text="投稿文章" />
@@ -60,14 +76,14 @@
             </Grid>
         </ScrollViewer>
 
-        <StackPanel x:Name="LoadingPanel" Spacing="12" IsVisible="False"
+        <StackPanel x:Name="LoadingPanel" Grid.ColumnSpan="2" Spacing="12" IsVisible="False"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
             <fa:ProgressRing IsActive="True" Width="34" Height="34" HorizontalAlignment="Center" />
             <TextBlock x:Name="LoadingText" Text="正在读取文档正文。" FontSize="12" Opacity="0.7"
                        HorizontalAlignment="Center" />
         </StackPanel>
 
-        <StackPanel x:Name="ErrorPanel" Spacing="10" IsVisible="False"
+        <StackPanel x:Name="ErrorPanel" Grid.ColumnSpan="2" Spacing="10" IsVisible="False"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
             <fa:FontIcon Glyph="&#xE8A5;" FontSize="30" Opacity="0.4" HorizontalAlignment="Center" />
             <TextBlock x:Name="ErrorText" MaxWidth="440" TextAlignment="Center"
