@@ -139,7 +139,13 @@ public static class SidebarModules
         // Kind 仍走 Window（独立窗口）；ToolSidebarWindow 按 WindowTool 分派到 FileSearchWindow。
         new() { Id = "file-search", Name = "文件快搜", ShortName = "找文件", Glyph = "\uE721", Kind = SidebarModuleKinds.Window, WindowTool = "file-search", Note = "在独立浮窗中搜索本机文件与文件夹，不必打开主界面" },
 
-        // 课件续页：独立控制面板，课件库、设置、ClassIsland 联动、关于都在里面。
+        // 课件续页悬浮卡：贴着侧边栏弹出的 Avalonia 悬浮卡（页码 / 上次停在第几页 / 课件库 / 历史）。
+        // Kind 走 Panel —— 和「音量 / 屏幕亮度」同一套：点一下在侧边栏旁长出一栏、边条不收；
+        // 卡片右上角齿轮可打开控制面板（课件库、设置、ClassIsland 联动、关于）。
+        // 课件放映时这张卡会自动出现（见 PptResumeService + SidebarCardSink）。
+        new() { Id = "ppt-card", Name = "课件续页", ShortName = "课件续页", LongName = "课件续页", Glyph = "\uE714", Kind = SidebarModuleKinds.Panel, WindowTool = "ppt-card", Note = "在侧边栏旁显示课件续页悬浮卡：当前页码、上次停在第几页、历史与课件库；卡片右上角的齿轮可打开控制面板" },
+
+        // 课件续页控制面板：独立控制面板，课件库、设置、ClassIsland 联动、关于都在里面。
         new() { Id = "ppt-resume", Name = "课件库", ShortName = "课件库", LongName = "课件库", Glyph = "\uE714", Kind = SidebarModuleKinds.Window, WindowTool = "ppt-resume", Note = "打开控制面板：课件库、设置、ClassIsland 联动、关于" },
 
         // ── 学科工具（自上游移植）──

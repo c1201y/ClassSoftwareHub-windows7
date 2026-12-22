@@ -300,8 +300,18 @@ public static class MemoryTrimmer
     /// </summary>
     private static void OnNavigated()
     {
+        var ws = CurrentWorkingSet();
+
+        // ⛔ 2026-12-22（Win7 性能）：Win7 机器工作集常年在 300~350MB（里层大半是 Skia/原生字形与
+        //    位图页，托管堆只有 50~120MB），于是「超软水位」几乎一直成立，切一页就排一次全代 GC。
+        //    真机日志：一分钟内 17 次「原因=切页｜仅 GC」，而托管堆 117.5 → 117.5 MB 分毫未降 ——
+        //    这几十次 gen2 全是在 4 线程老车上白白让 UI 线程停一下。
+        //    处置：Win7 的切页回收门槛抬到**硬水位**；真正到 512MB 才用「切页」这条路收。
+        //    Win10+ 保持原样（内存宽裕，且这里只是个便宜的兜底判断）。
+        var navFloor = Platform.OsInfo.IsWindows7 ? HardWaterMarkBytes : _softFloor;
+
         // 没到水位就不收：用户连点导航时，每 1.2 秒一次全代 GC 本身就是负担。
-        if (CurrentWorkingSet() < _softFloor) return;
+        if (ws < navFloor) return;
 
         Run("切页", NavCooldownMs, trimWorkingSet: false);
     }

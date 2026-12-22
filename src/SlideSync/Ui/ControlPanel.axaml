@@ -2,23 +2,35 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:ClassSoftwareHub.Desktop.SlideSync.Ui"
         xmlns:core="clr-namespace:ClassSoftwareHub.Desktop.SlideSync"
-        xmlns:pages="clr-namespace:ClassSoftwareHub.Desktop.SlideSync.Ui"
         x:Class="ClassSoftwareHub.Desktop.SlideSync.Ui.ControlPanel"
         Background="#00FFFFFF"
         FontSize="14">
 
     <!--
-      面板是插件第一个 Avalonia 窗口，配色/圆角/字体全部走 ClassIsland 主题资源，
-      不另立色板。
+      课件续页 · 控制面板（嵌在主界面「课件续页」页 PptResumePage 里，也可以独立宿主窗口承载）。
 
-      2026-10-24 老师第二轮要求：这个窗口是插件的统一入口，除了找课件，还要能改全部设置。
-      顶部因此改成四页 TabControl（课件库 / 设置 / ClassIsland / 关于），课件库页面的排版保持原样。
+      2026-12-20 视觉重写（向 CSH 主界面 Fluent 风格看齐）：
+        · 版式对齐 MessageToolPage / AnnouncePage / SettingsPage：每页「标题行（24 号粗体标题 +
+          12.5 号 60% 说明）+ 圆角卡片」；标题行右侧放该页的主操作（课件库：搜索 + 导出 + 刷新）。
+        · 卡片统一走本文件里的 Border.card 样式（圆角 4 = 系统 ControlCornerRadius、系统卡片底 +
+          系统描边），和 App.axaml 的 cshCard 同一套口径；颜色全部是 DynamicResource 主题画刷，
+          浅色/深色主题自动跟随。这里不直接用 cshCard 类，是为了面板脱离主界面单独构造/离屏验收时
+          也能拿到完整外观。
+        · 嵌进主界面时 UserControl 自身背景透明（SetEmbedded(true) 会再刷成 Transparent），
+          露出宿主背景图/亚克力；卡片底用 CardBackgroundFillColorDefaultBrush，两种主题都读得清。
+        · 四页保持不变：课件库 / 设置 / ClassIsland / 关于。TabControl（x:Name=Tabs）保留，
+          code-behind 里的 Tabs.SelectedIndex、SearchBox、DeckCard、DetailCard 等名字一个不少。
 
-      2026-10-24 23:06 老师第三轮要求：这个窗口不要亚克力/毛玻璃，就是一块实心底色，
-      颜色还要能在设置里改。于是这里刻意没有 TransparencyLevelHint（有这个属性才走
-      亚克力合成），窗口是不透明的；Background 由 ControlPanel.ApplyPanelBackground()
-      按设置刷上去，下面这个 #FFFFFFFF 只是构造完成的第一帧（以及设置读坏时的兜底）。
-      底色偏暗时正文会自动转成浅色，见 ApplyPanelBackground 里的亮度判断。
+      ⚠️ 约束（Avalonia 11.2.8 / net6 / C#10，见 PORTING.md）：
+        · Grid 没有 Padding / RowSpacing / ColumnSpacing → 内边距放 Border.Padding，间距用 Margin / StackPanel.Spacing；
+        · XAML 资源一律 {DynamicResource}，不用 ThemeResource；图标码位沿用 CshSymbols 映射表。
+        · 绑定路径与 x:Name 与旧版逐项对齐；新增只有右侧详情的进度条 DetailProgress / DetailPercent
+          （code-behind 里 Select / RefreshSelectedDetail / OnHistoryRowPressed 同步刷新）。
+
+      原注释保留（2026-10-24 / 2026-10-31 等历史说明见 git 记录里的旧版注释，逻辑不变）：
+        · 面板是插件的统一入口：顶部四页 TabControl（课件库 / 设置 / ClassIsland / 关于）。
+        · 设置页每一项都是 ui:SettingsCard（见 Ui/SettingsCard.axaml），绑定到服务持有的同一个
+          SyncSettings 实例，改动立即生效，存盘仍由宿主的 ConfigureFileHelper 负责。
     -->
     <UserControl.Resources>
         <ResourceDictionary>
@@ -29,51 +41,85 @@
             <!-- 设置里那行「控制面板底色」：Avalonia 的 ColorPicker 只认 Color，
                 而设置字段是 "#AARRGGBB" 字符串，中间靠这个转换器翻译。
                  和官方设置页共用同一个实现（Views\SettingsPages\SlideSyncSettingsPage.xaml.cs）。 -->
-            <pages:HexColorConverter x:Key="HexColor" />
+            <ui:HexColorConverter x:Key="HexColor" />
             <!-- 2026-10-31 任务B：滑条上「出厂默认值」那根短线的定位（与官方设置页同一份实现）。 -->
-            <pages:DefaultMarkConverter x:Key="DefaultMark" />
+            <ui:DefaultMarkConverter x:Key="DefaultMark" />
         </ResourceDictionary>
     </UserControl.Resources>
 
     <UserControl.Styles>
+        <!-- 卡片：与 CSH 的 cshCard 同一套口径（圆角 4、系统卡片底、系统描边）。
+             内边距由各处按需写在 Border 自己身上：外框卡片是 0（内容自己留边），信息卡是 16,12 / 20,14。 -->
+        <Style Selector="Border.card">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <!-- 页面标题行（与 MessageToolPage / AnnouncePage 的标题行同字号同字重）。 -->
+        <Style Selector="TextBlock.page-title">
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="TextBlock.page-desc">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Opacity" Value="0.6" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- 课件库左栏的课件行：常态透明（同时保证整行可点），悬停 / 选中用主题的轻填充；
+             选中态放在 hover 之后，两者同时命中时选中色压住 hover。 -->
         <Style Selector="Border.deck-row">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,7,8,7" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Border.deck-row:pointerover">
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Style>
-        <!-- 选中态放在 hover 之后：两者同时命中时选中色要压住 hover。 -->
         <Style Selector="Border.deck-row.selected">
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
         </Style>
+
+        <!-- 历史记录行：最新一条有浅底，其余悬停才亮。 -->
         <Style Selector="Border.history-row">
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Border.history-row.latest">
+        <Style Selector="Border.history-row:pointerover">
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Style>
-        <Style Selector="Button.action">
-            <Setter Property="MinWidth" Value="108" />
-            <Setter Property="Height" Value="36" />
+        <Style Selector="Border.history-row.latest">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
         </Style>
-        <!-- 设置页的分组标题。原来设置页用的是 ClassIsland.Core 的 IconText，
+
+        <!-- 设置页 / ClassIsland 页的分组标题。原来设置页用的是 ClassIsland.Core 的 IconText，
              面板要能在不加载宿主程序集的情况下独立构造/离屏验收，所以只保留文字和字重，
-             颜色仍取 Fluent 的次要文字资源，观感一致。 -->
+             颜色仍取主题的次要文字资源，观感一致。 -->
         <Style Selector="TextBlock.settings-group">
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="2,14,0,2" />
+            <Setter Property="Margin" Value="2,18,0,6" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
-        <!-- 顶部页签：选中态压到 Fluent 的强调色上，和本体设置页的强调色一致。 -->
+
+        <!-- 卡片头部 / 列表里的小按钮（管理、删除选中、完成…）。 -->
+        <Style Selector="Button.small">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <!-- 顶部页签：选中态压到主题的强调色上，和本体设置页的强调色一致。 -->
         <Style Selector="TabItem">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="MinHeight" Value="40" />
-            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Padding" Value="12,6" />
             <Setter Property="Margin" Value="0,0,4,0" />
         </Style>
         <Style Selector="TabItem:selected">
@@ -81,290 +127,344 @@
         </Style>
     </UserControl.Styles>
 
-    <TabControl x:Name="Tabs" SelectedIndex="0">
+    <!-- TabControl 自身给透明底：嵌入主界面时露出宿主背景图/亚克力（和 MessageToolPage 等页一致）。 -->
+    <TabControl x:Name="Tabs" SelectedIndex="0" Background="Transparent">
 
         <!-- ============================ 课件库 ============================ -->
-        <!-- 这一页的排版、行为与第一版完全一致：搜索 + 刷新 / 左 320px 分组列表 /
-             右详情与历史 / 底部状态条。切页签不会重新读台账（只有打开窗口和刷新按钮会）。 -->
+        <!-- 主从布局：顶部标题行（标题 + 说明 + 搜索 + 导出 + 刷新）/ 左课件库卡片 / 右详情卡片
+             （大页码 + 进度条 + 历史记录）/ 底部状态条。切页签不会重新读台账（只有打开窗口和刷新按钮会）。 -->
         <TabItem Header="课件库">
             <Grid RowDefinitions="Auto,*,Auto">
 
-                <!-- 顶部：搜索 + 导出 + 刷新。Ctrl+F 由窗口的 KeyDown 处理（见 code-behind）。 -->
-                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="24,20,24,14">
-                    <TextBox x:Name="SearchBox"
-                             Watermark="搜索课件名 / 科目"
-                             Height="38"
-                             Padding="12,0"
-                             VerticalContentAlignment="Center"
-                             CornerRadius="6" />
-                    <!-- 导出挨着刷新：老师常先刷新确认台账是新的，再导出。
-                         禁用时提示“还没有记录”，所以 ToolTip.ShowOnDisabled 要显式打开
-                         （Avalonia 默认禁用控件不弹 ToolTip）。 -->
-                    <Button x:Name="ExportButton"
-                            Grid.Column="1"
-                            Content="导出记录"
-                            Height="38"
-                            MinWidth="100"
-                            Margin="12,0,0,0"
-                            Click="OnExportClick"
-                            ToolTip.ShowOnDisabled="True"
-                            ToolTip.Tip="还没有记录" />
-                    <Button x:Name="RefreshButton"
-                            Grid.Column="2"
-                            Content="刷新"
-                            Height="38"
-                            MinWidth="84"
-                            Margin="12,0,0,0"
-                            Click="OnRefreshClick" />
+                <!-- 顶部标题行。Ctrl+F 由面板的 KeyDown 处理（见 code-behind OnPanelKeyDown），
+                     搜索框带放大镜图标（圆 + 柄，不依赖图标字体）。
+                     标题 + 操作占第一行，说明单独第二行：窗口变窄时说明可以整行折行，不会把操作挤掉。 -->
+                <Grid Grid.Row="0" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="24,10,24,10">
+                    <TextBlock Classes="page-title" Text="课件库" VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Grid Width="230" VerticalAlignment="Center">
+                            <TextBox x:Name="SearchBox"
+                                     Watermark="搜索课件名 / 科目"
+                                     Height="36"
+                                     Padding="32,0,10,0"
+                                     VerticalContentAlignment="Center"
+                                     CornerRadius="6"
+                                     ToolTip.Tip="输入关键词即时筛选（Ctrl+F）" />
+                            <!-- 搜索框左侧的放大镜：圆 + 柄，颜色跟主题次要文字走。 -->
+                            <Grid Width="16" Height="16" IsHitTestVisible="False"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0">
+                                <Ellipse Width="9" Height="9" StrokeThickness="1.4"
+                                         Stroke="{DynamicResource TextFillColorSecondaryBrush}"
+                                         HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,1,0,0" />
+                                <Path Data="M8.5,8.5 L13.5,13.5" Stretch="None" StrokeThickness="1.4"
+                                      Stroke="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </Grid>
+                        </Grid>
+                        <!-- 导出挨着刷新：老师常先刷新确认台账是新的，再导出。
+                             禁用时提示“还没有记录”，所以 ToolTip.ShowOnDisabled 要显式打开
+                             （Avalonia 默认禁用控件不弹 ToolTip）。 -->
+                        <Button x:Name="ExportButton"
+                                Content="导出记录"
+                                Height="36"
+                                MinWidth="92"
+                                Padding="14,6"
+                                Click="OnExportClick"
+                                ToolTip.ShowOnDisabled="True"
+                                ToolTip.Tip="还没有记录" />
+                        <Button x:Name="RefreshButton"
+                                Content="刷新"
+                                Height="36"
+                                MinWidth="72"
+                                Padding="16,6"
+                                Theme="{StaticResource AccentButtonStyle}"
+                                Click="OnRefreshClick"
+                                ToolTip.Tip="重新读取台账" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                               Classes="page-desc" Margin="0,2,0,0"
+                               Text="按科目找到讲过的课件，看上次停在哪一页，接着讲；记录来自本机台账，会自动刷新。" />
                 </Grid>
 
-                <!-- 主体：左课件库 / 右详情。 -->
-                <Grid Grid.Row="1" ColumnDefinitions="320,17,*" Margin="24,0,24,0">
+                <!-- 主体：左课件库卡片 / 右详情卡片。 -->
+                <Grid Grid.Row="1" ColumnDefinitions="320,12,*" Margin="24,0,24,0">
 
-                    <Border Grid.Column="0" x:Name="DeckCard"
-                            Background="#F7FFFFFF"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            ClipToBounds="True">
+                    <!-- 左：课件库卡片。带头部操作（管理 / 全选 / 删除选中 / 完成）+ 按科目分组的列表。 -->
+                    <Border Grid.Column="0" x:Name="DeckCard" Classes="card" ClipToBounds="True">
                         <Grid RowDefinitions="Auto,*">
-                            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="10,8,10,2">
-                                <CheckBox x:Name="SelectAllCheck"
-                                          Grid.Column="0"
-                                          Content="全选"
-                                          FontSize="12"
-                                          IsVisible="False"
-                                          VerticalAlignment="Center"
-                                          Click="OnSelectAllClick" />
-                                <TextBlock x:Name="ManageTitle"
-                                           Grid.Column="1"
-                                           Text="课件库"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Margin="8,0,8,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           ClipToBounds="True"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <Button x:Name="ManageButton"
-                                        Grid.Column="2"
-                                        Content="管理"
-                                        Padding="10,3"
-                                        Margin="6,0,0,0"
-                                        Click="OnManageClick" />
-                                <Button x:Name="DeleteButton"
-                                        Grid.Column="3"
-                                        Content="删除选中"
-                                        Padding="10,3"
-                                        Margin="6,0,0,0"
-                                        IsVisible="False"
-                                        Click="OnDeleteClick" />
-                                <Button x:Name="ManageDoneButton"
-                                        Grid.Column="4"
-                                        Content="完成"
-                                        Padding="10,3"
-                                        Margin="6,0,0,0"
-                                        IsVisible="False"
-                                        Click="OnManageDoneClick" />
-                            </Grid>
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl x:Name="GroupList" Margin="6,4,6,6">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="0,8,0,2">
-                                            <TextBlock Text="{Binding Header}"
+                            <StackPanel Grid.Row="0">
+                                <Grid ColumnDefinitions="*,Auto" Margin="14,10,10,8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <CheckBox x:Name="SelectAllCheck"
+                                                  Content="全选"
+                                                  FontSize="12"
+                                                  IsVisible="False"
+                                                  VerticalAlignment="Center"
+                                                  Click="OnSelectAllClick" />
+                                        <TextBlock x:Name="ManageTitle"
+                                                   Text="课件库"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ClipToBounds="True"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button x:Name="ManageButton"
+                                                Classes="small"
+                                                Content="管理"
+                                                Click="OnManageClick"
+                                                ToolTip.Tip="勾选要删的台账记录（只删记录，课件文件不动）" />
+                                        <Button x:Name="DeleteButton"
+                                                Classes="small"
+                                                Content="删除选中"
+                                                IsVisible="False"
+                                                Click="OnDeleteClick" />
+                                        <Button x:Name="ManageDoneButton"
+                                                Classes="small"
+                                                Content="完成"
+                                                IsVisible="False"
+                                                Click="OnManageDoneClick" />
+                                    </StackPanel>
+                                </Grid>
+                                <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                            </StackPanel>
+
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="GroupList" Margin="6,4,6,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,8,0,2">
+                                                <TextBlock Text="{Binding Header}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                           Margin="8,0,0,4" />
+                                                <ItemsControl ItemsSource="{Binding Rows}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Classes="deck-row"
+                                                                    Classes.selected="{Binding IsSelected}"
+                                                                    Tag="{Binding}"
+                                                                    PointerPressed="OnRowPressed"
+                                                                    ToolTip.Tip="{Binding Subline}">
+                                                                <!-- 4 列：3px 选中指示条（固定占位，选中不顶字）/ 勾选框 / 名称与副行 / 角标 -->
+                                                                <Grid ColumnDefinitions="3,Auto,*,Auto" RowDefinitions="Auto,Auto">
+                                                                    <Border Grid.RowSpan="2"
+                                                                            Grid.Column="0"
+                                                                            CornerRadius="1.5"
+                                                                            Margin="0,1,0,1"
+                                                                            Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                                                            IsVisible="{Binding IsSelected}" />
+                                                                    <CheckBox Grid.RowSpan="2"
+                                                                              Grid.Column="1"
+                                                                              IsChecked="{Binding IsPicked, Mode=TwoWay}"
+                                                                              IsVisible="{Binding ManageMode}"
+                                                                              VerticalAlignment="Center"
+                                                                              Margin="7,0,6,0" />
+                                                                    <TextBlock Grid.Column="2"
+                                                                               Text="{Binding Name}"
+                                                                               FontSize="14"
+                                                                               Margin="8,0,0,0"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                                    <Border Grid.Column="3"
+                                                                            Background="{DynamicResource SubtleFillColorTertiaryBrush}"
+                                                                            CornerRadius="3"
+                                                                            Padding="6,1"
+                                                                            Margin="8,0,0,0"
+                                                                            VerticalAlignment="Center"
+                                                                            IsVisible="{Binding HasBadge}">
+                                                                        <TextBlock Text="{Binding Badge}"
+                                                                                   FontSize="11"
+                                                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Row="1"
+                                                                               Grid.Column="2"
+                                                                               Grid.ColumnSpan="2"
+                                                                               Text="{Binding Subline}"
+                                                                               FontSize="12"
+                                                                               Margin="8,2,0,0"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右：详情卡片。大页码 + 进度条 + 历史记录 + 底部操作。 -->
+                    <Border Grid.Column="2" x:Name="DetailCard" Classes="card" Padding="20,16">
+                        <Grid>
+                            <Grid x:Name="DetailPanel" RowDefinitions="Auto,*,Auto">
+                                <StackPanel Grid.Row="0">
+                                    <TextBlock x:Name="DetailName"
+                                               FontSize="20"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock x:Name="DetailMeta"
+                                               FontSize="12"
+                                               Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+
+                                    <!-- 大页码 + 共几页 / 上次停在第几页 -->
+                                    <Grid ColumnDefinitions="Auto,*" Margin="0,12,0,0">
+                                        <TextBlock x:Name="DetailPage"
+                                                   FontSize="64"
+                                                   FontWeight="Bold"
+                                                   LineHeight="64"
+                                                   VerticalAlignment="Bottom"
+                                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+                                        <StackPanel Grid.Column="1"
+                                                    Margin="16,0,0,8"
+                                                    VerticalAlignment="Bottom"
+                                                    Spacing="2">
+                                            <TextBlock x:Name="DetailTotal"
+                                                       FontSize="14"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock x:Name="DetailLast"
                                                        FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Margin="8,0,0,4" />
-                                            <ItemsControl ItemsSource="{Binding Rows}">
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- 讲授进度条（第 N 页 / 共 M 页），由 code-behind 的 UpdateDetailProgress 刷新。 -->
+                                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0">
+                                        <TextBlock Text="讲授进度"
+                                                   FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <ProgressBar x:Name="DetailProgress"
+                                                     Grid.Column="1"
+                                                     Height="6"
+                                                     Minimum="0"
+                                                     Maximum="100"
+                                                     Value="0"
+                                                     Margin="10,0"
+                                                     VerticalAlignment="Center" />
+                                        <TextBlock x:Name="DetailPercent"
+                                                   Grid.Column="2"
+                                                   Text="—"
+                                                   FontSize="11"
+                                                   MinWidth="40"
+                                                   TextAlignment="Right"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    </Grid>
+
+                                    <Border Height="1"
+                                            Margin="0,14,0,10"
+                                            Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                                    <TextBlock Text="历史记录"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </StackPanel>
+
+                                <Grid Grid.Row="1" Margin="0,6,0,0" RowDefinitions="Auto,*">
+                                    <!-- 列标题固定在列表上方，不随历史行滚走。 -->
+                                    <Grid Grid.Row="0" ColumnDefinitions="104,*,84" Margin="8,0,8,4">
+                                        <TextBlock Text="时间" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="页范围" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="时长" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    </Grid>
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <ItemsControl x:Name="HistoryList">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Border Classes="deck-row"
-                                                                Classes.selected="{Binding IsSelected}"
-                                                                Tag="{Binding}"
-                                                                PointerPressed="OnRowPressed">
-                                                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-                                                                <CheckBox Grid.RowSpan="2"
-                                                                          Grid.Column="0"
-                                                                          IsChecked="{Binding IsPicked, Mode=TwoWay}"
-                                                                          IsVisible="{Binding ManageMode}"
-                                                                          VerticalAlignment="Center"
-                                                                          Margin="0,0,6,0" />
-                                                                <TextBlock Grid.Column="1"
-                                                                           Text="{Binding Name}"
-                                                                           FontSize="14"
-                                                                           TextTrimming="CharacterEllipsis"
-                                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                                <Border Grid.Column="2"
-                                                                        Background="{DynamicResource SubtleFillColorTertiaryBrush}"
-                                                                        CornerRadius="3"
-                                                                        Padding="6,1"
-                                                                        Margin="8,0,0,0"
-                                                                        VerticalAlignment="Center"
-                                                                        IsVisible="{Binding HasBadge}">
-                                                                    <TextBlock Text="{Binding Badge}"
-                                                                               FontSize="11"
-                                                                               Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
-                                                                </Border>
-                                                                <TextBlock Grid.Row="1"
-                                                                           Grid.Column="1"
-                                                                           Grid.ColumnSpan="2"
-                                                                           Text="{Binding Subline}"
+                                                        <Border Classes="history-row" Classes.latest="{Binding IsLatest}"
+                                                                PointerPressed="OnHistoryRowPressed"
+                                                                ToolTip.Tip="点这一行跳到那一页">
+                                                            <Grid ColumnDefinitions="104,*,84">
+                                                                <TextBlock Text="{Binding TimeText}"
                                                                            FontSize="12"
-                                                                           Margin="0,2,0,0"
-                                                                           TextTrimming="CharacterEllipsis"
+                                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Text="{Binding PageText}"
+                                                                           FontSize="12"
+                                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                                <TextBlock Grid.Column="2"
+                                                                           Text="{Binding DurationText}"
+                                                                           FontSize="12"
+                                                                           HorizontalAlignment="Right"
                                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                             </Grid>
                                                         </Border>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <TextBlock x:Name="HistoryEmpty"
+                                                       Text="还没有历史记录"
+                                                       FontSize="12"
+                                                       Margin="8,8,0,0"
+                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                         </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                        </Grid>
-                    </Border>
-
-                    <!-- 竖分隔线单独占一列，左右两栏的圆角不会互相啃。 -->
-                    <Border Grid.Column="1"
-                            Width="1"
-                            HorizontalAlignment="Center"
-                            Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-
-                    <Border Grid.Column="2" x:Name="DetailCard"
-                            Background="#F7FFFFFF"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="20,16">
-                        <Grid>
-                        <Grid x:Name="DetailPanel" RowDefinitions="Auto,*,Auto">
-                            <StackPanel Grid.Row="0">
-                                <TextBlock x:Name="DetailName"
-                                           FontSize="20"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock x:Name="DetailMeta"
-                                           FontSize="12"
-                                           Margin="0,3,0,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-
-                                <Grid ColumnDefinitions="Auto,*" Margin="0,10,0,0">
-                                    <TextBlock x:Name="DetailPage"
-                                               FontSize="64"
-                                               FontWeight="Bold"
-                                               LineHeight="64"
-                                               VerticalAlignment="Bottom"
-                                               Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
-                                    <StackPanel Grid.Column="1"
-                                                Margin="16,0,0,8"
-                                                VerticalAlignment="Bottom"
-                                                Spacing="2">
-                                        <TextBlock x:Name="DetailTotal"
-                                                   FontSize="14"
-                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                        <TextBlock x:Name="DetailLast"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
+                                    </ScrollViewer>
                                 </Grid>
 
-                                <Border Height="1"
-                                        Margin="0,12,0,8"
-                                        Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                                <TextBlock Text="历史记录"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-
-                            <Grid Grid.Row="1" Margin="0,6,0,0">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <StackPanel>
-                                        <Grid ColumnDefinitions="104,*,84" Margin="8,0,8,4">
-                                            <TextBlock Text="时间" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                            <TextBlock Grid.Column="1" Text="页范围" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                            <TextBlock Grid.Column="2" Text="时长" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                        </Grid>
-                                        <ItemsControl x:Name="HistoryList">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Classes="history-row" Classes.latest="{Binding IsLatest}"
-                                                            Cursor="Hand"
-                                                            PointerPressed="OnHistoryRowPressed"
-                                                            ToolTip.Tip="点这一行跳到那一页">
-                                                        <Grid ColumnDefinitions="104,*,84">
-                                                            <TextBlock Text="{Binding TimeText}"
-                                                                       FontSize="12"
-                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                            <TextBlock Grid.Column="1"
-                                                                       Text="{Binding PageText}"
-                                                                       FontSize="12"
-                                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                            <TextBlock Grid.Column="2"
-                                                                       Text="{Binding DurationText}"
-                                                                       FontSize="12"
-                                                                       HorizontalAlignment="Right"
-                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <TextBlock x:Name="HistoryEmpty"
-                                                   Text="还没有历史记录"
-                                                   FontSize="12"
-                                                   Margin="8,8,0,0"
-                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                    </StackPanel>
-                                </ScrollViewer>
+                                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0">
+                                    <TextBlock Text="点历史记录可直接跳到那一页"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <Button x:Name="OpenFolderButton"
+                                            Grid.Column="1"
+                                            Content="打开文件夹"
+                                            Height="36"
+                                            MinWidth="104"
+                                            Padding="14,6"
+                                            Margin="10,0,0,0"
+                                            Click="OnOpenFolderClick" />
+                                    <Button x:Name="JumpButton"
+                                            Grid.Column="2"
+                                            Content="立即跳转"
+                                            Height="36"
+                                            MinWidth="108"
+                                            Padding="16,6"
+                                            Margin="10,0,0,0"
+                                            Theme="{StaticResource AccentButtonStyle}"
+                                            Click="OnJumpClick"
+                                            ToolTip.Tip="从上次停下的那一页开始放映" />
+                                </Grid>
                             </Grid>
 
-                            <StackPanel Grid.Row="2"
-                                        Orientation="Horizontal"
-                                        HorizontalAlignment="Right"
-                                        Spacing="10"
-                                        Margin="0,12,0,0">
-                                <Button x:Name="OpenFolderButton"
-                                        Classes="action"
-                                        Content="打开文件夹"
-                                        Click="OnOpenFolderClick" />
-                                <Button x:Name="JumpButton"
-                                        Classes="action accent"
-                                        Content="立即跳转"
-                                        Click="OnJumpClick" />
+                            <StackPanel x:Name="EmptyPanel"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Spacing="6"
+                                        IsVisible="False">
+                                <TextBlock x:Name="EmptyTitle"
+                                           Text="从左侧选一份课件"
+                                           FontSize="16"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="这里会显示页码、进度和历史记录"
+                                           FontSize="12"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             </StackPanel>
                         </Grid>
-
-                        <StackPanel x:Name="EmptyPanel"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Spacing="6"
-                                    IsVisible="False">
-                            <TextBlock x:Name="EmptyTitle"
-                                       Text="从左侧选一份课件"
-                                       FontSize="16"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <TextBlock Text="这里会显示页码和历史记录"
-                                       FontSize="12"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                        </StackPanel>
-                    </Grid>
-                        </Border>
+                    </Border>
                 </Grid>
 
                 <!-- 底部状态条：台账文件 + 记录总数；操作结果（导出/跳页）另起一行（见下）。 -->
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="0,1,0,0"
-                        Margin="0,14,0,0"
+                        Margin="0,12,0,0"
                         Padding="24,8">
                     <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
                         <TextBlock x:Name="StatusText"
@@ -381,23 +481,20 @@
                                    Margin="0,3,0,0"
                                    IsVisible="False"
                                    TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </Grid>
                 </Border>
             </Grid>
         </TabItem>
 
         <!-- ============================= 设置 ============================= -->
-        <!-- 和 Views\SettingsPages\SlideSyncSettingsPage.axaml 逐项对齐（30 个绑定路径完全一致：
-             29 条原本就一致，2026-10-24 补上了漏搬的“下课时弹一条系统通知”）：同样的 Settings.XXX、
-             同样的说明文字、同样的分组；绑定到同一个 SyncSettings 实例，改动立即生效，
-             存盘由宿主 ConfigureFileHelper 负责。
+        <!-- 和 Views\SettingsPages\SlideSyncSettingsPage.axaml 逐项对齐（绑定路径完全一致，绑到同一个
+             SyncSettings 实例，改动立即生效，存盘由宿主 ConfigureFileHelper 负责）。
              只有这几处因为面板不是宿主设置页而改写：
                · 分组标题由 ciControls:IconText 换成 TextBlock.settings-group（不加载宿主类型）；
                · 滑块的 ci:SliderDragTooltipAssist 拖动气泡没有搬（同上，纯提示，不影响取值）；
                · 文件夹选择用 TopLevel.StorageProvider，不走宿主的 FilePickerService；
-               · “新手引导”没有搬：教程段落必须挂在 ClassIsland 的设置窗口/教程中心/主窗口上，
-                 面板是独立窗口，搬过来也启动不了（见 stability-report-panelaudit.txt）。
+               · “新手引导”没有搬（教程段落必须挂在 ClassIsland 的设置窗口/教程中心/主窗口上）。
              设置页要能随窗口拉伸：ScrollViewer + 内容 MaxWidth 900 居中。 -->
         <TabItem Header="设置">
             <ScrollViewer x:Name="SettingsScroll"
@@ -405,17 +502,19 @@
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="SettingsContent"
                             MaxWidth="900"
-                            HorizontalAlignment="Center"
+                            HorizontalAlignment="Stretch"
                             Margin="24,10,24,28">
 
-                    <!-- 2026-12-08（用户要求）：关闭按钮放在设置页**最上面**。
+                    <!-- 标题行 + 关闭按钮（2026-12-08 用户要求：关闭按钮放设置页最上面）。
                          点了退出「课件续页」这一页（回上一页，没上一页就回首页）。 -->
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
-                        <TextBlock Text="课件续页设置" FontSize="18" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                        <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Classes="page-title" Text="设置" />
+                            <TextBlock Classes="page-desc" Text="课件续页的全部选项，分组排列；除特别说明外，改完立即生效。" />
+                        </StackPanel>
                         <Button Grid.Column="1" x:Name="CloseSettingsButton" Content="关闭"
-                                Click="OnCloseSettingsClick" Padding="16,5"
-                                VerticalAlignment="Center" />
+                                Click="OnCloseSettingsClick" Padding="16,6" Height="36"
+                                VerticalAlignment="Center" ToolTip.Tip="退出课件续页页面，回到上一页" />
                     </Grid>
 
                     <!-- 2026-12-11（老师报「课件续页没法关闭」）：总开关放在这一页最上面 ——
@@ -443,16 +542,17 @@
 
                     <TextBlock Classes="settings-group" Text="基本" />
 
+                    <!-- 2026-12-20 文案随侧边栏悬浮卡更新：卡片现在贴着 CSH 侧边栏浮出（不再贴着屏幕边）。 -->
                     <ui:SettingsCard Header="授课时显示悬浮卡片"
-                                               Description="检测到放映时，在屏幕边缘浮出一张卡片显示当前页码。">
+                                               Description="检测到放映时，在侧边栏旁浮出卡片显示当前页码。">
                         <ui:SettingsCard.Footer>
                             <ToggleSwitch VerticalAlignment="Center"
                                           IsChecked="{Binding Settings.AutoShowOverlay, Mode=TwoWay}" />
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                    <ui:SettingsCard Header="无人操作时自动贴边"
-                                               Description="停手一段时间后卡片缩成屏幕边缘的一条标签，不挡课件。">
+                    <ui:SettingsCard Header="无人操作时自动收起"
+                                               Description="停手一段时间后卡片缩成侧边栏旁的一条小标签，不挡课件。">
                         <ui:SettingsCard.Footer>
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <!-- 2026-10-31 任务B：滑条上那根 2px 短线 = 出厂默认值（15 秒），
@@ -492,7 +592,7 @@
                     </ui:SettingsCard>
 
                     <ui:SettingsCard Header="在卡片上显示控制面板按钮"
-                                               Description="卡片右上角出现一个齿轮，点开独立的面板：搜索课件、看历史、打开文件夹。">
+                                               Description="卡片右上角出现一个齿轮，点开控制面板：搜索课件、看历史、打开文件夹。">
                         <ui:SettingsCard.Footer>
                             <ToggleSwitch x:Name="EnablePanelToggle"
                                           VerticalAlignment="Center"
@@ -509,7 +609,6 @@
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,12,0,4" />
                     <TextBlock Classes="settings-group" Text="外观" />
 
                     <!-- 2026-11-29（用户：把部分工具设置移到全局设置）：
@@ -519,16 +618,15 @@
                                                Description="背景图、卡片不透明度、圆角、大小都在「设置 → 外观」里统一调，改完这里会立刻跟着变。">
                         <ui:SettingsCard.Footer>
                             <Button Content="打开 设置 → 外观" Click="OnOpenGlobalAppearance"
-                                    VerticalAlignment="Center" />
+                                    VerticalAlignment="Center" Padding="14,5" />
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,16,0,4" />
-                    <ui:SettingsCard Header="高级选项"
-                                               Description="不常改的运行时机、学科课件文件夹、显示内容与交互选项收在这里；默认值已够日常使用。">
-                        <!-- x:Name 给 code-behind 用：里面的卡片是嵌套 SettingsCard。 -->
-                        <StackPanel x:Name="AdvancedPanel" Spacing="4">
-                    <TextBlock Classes="settings-group" Text="运行时机" />
+                    <!-- 高级选项：不常改的运行时机、学科课件文件夹、显示内容与交互选项，
+                         和上面的「基本」一样按分组标题 + 卡片排列（x:Name 给 code-behind 用）。 -->
+                    <TextBlock Classes="settings-group" Text="高级选项" Margin="2,22,0,6" />
+                    <StackPanel x:Name="AdvancedPanel" Spacing="4">
+                    <TextBlock Classes="settings-group" Text="运行时机" Margin="2,10,0,4" />
 
                     <ui:SettingsCard Header="上课前自动待命"
                                                Description="{Binding Appearance.RuntimeSummary}">
@@ -604,8 +702,7 @@
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="打开课件" />
+                    <TextBlock Classes="settings-group" Text="打开课件" Margin="2,10,0,4" />
 
                     <!-- 2026-11-18：和设置页同一张卡、同一个 SyncSettings 实例。
                          Auto = 系统默认程序；PowerPoint / WPS 固定优先，缺装时 DeckLauncher 退回默认程序。 -->
@@ -633,8 +730,7 @@
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="学科课件文件夹" />
+                    <TextBlock Classes="settings-group" Text="学科课件文件夹" Margin="2,10,0,4" />
 
                     <ui:SettingsCard Header="上课时自动打开本科目的课件文件夹"
                                                Description="正课一开始，就把当前科目对应的文件夹打开（同一节课只开一次）。科目名取课表里的「科目」，所以先让课表认得出这一科。">
@@ -729,7 +825,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button Content="添加一行" Click="OnAddSubjectFolder" />
+                                <Button Content="添加一行" Click="OnAddSubjectFolder" Padding="12,4" />
                                 <TextBlock VerticalAlignment="Center"
                                            Text="没配的科目不会打开任何文件夹。"
                                            FontSize="12"
@@ -738,8 +834,7 @@
                         </StackPanel>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="显示内容" />
+                    <TextBlock Classes="settings-group" Text="显示内容" Margin="2,10,0,4" />
 
                     <ui:SettingsCard Header="显示内容"
                                                Description="卡片上出现哪几行。"
@@ -778,8 +873,7 @@
                         </StackPanel>
                     </ui:SettingsCard>
 
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="交互" />
+                    <TextBlock Classes="settings-group" Text="交互" Margin="2,10,0,4" />
 
                     <ui:SettingsCard Header="点击卡片跳页"
                                                Description="点“上次停在第 N 页”那一行直接跳过去。">
@@ -798,17 +892,13 @@
                     </ui:SettingsCard>
 
                     <ui:SettingsCard Header="预览卡片"
-                                               Description="把卡片叫出来，看看现在的样子。">
+                                               Description="在侧边栏旁显示卡片，看看现在的样子。">
                         <ui:SettingsCard.Footer>
-                            <Button x:Name="PreviewCardButton" Content="显示卡片" Click="OnPreviewClick" />
+                            <Button x:Name="PreviewCardButton" Content="显示卡片" Click="OnPreviewClick" Padding="14,5" />
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
 
-                        </StackPanel>
-                    </ui:SettingsCard>
-
-                    <Separator Margin="0,12,0,4" />
-                    <TextBlock Classes="settings-group" Text="本机 API" />
+                    <TextBlock Classes="settings-group" Text="本机 API" Margin="2,10,0,4" />
 
                     <ui:SettingsCard Header="启用本机 API"
                                                Description="只监听 127.0.0.1：其他软件可以查询当前课件、页码和课表，并发起续播或跳页。接口地址 http://127.0.0.1:47822/api/slidesync/status">
@@ -825,25 +915,28 @@
                                 <TextBox Width="260" IsReadOnly="True"
                                          Text="{Binding Settings.ApiToken, Mode=OneWay}"
                                          FontFamily="Consolas" FontSize="12" />
-                                <Button Content="复制" Click="OnCopyApiTokenClick" />
+                                <Button Content="复制" Click="OnCopyApiTokenClick" Padding="12,4" />
                             </StackPanel>
                         </ui:SettingsCard.Footer>
                     </ui:SettingsCard>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </TabItem>
 
         <!-- ===================== ClassIsland 联动 ===================== -->
         <TabItem Header="ClassIsland">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel MaxWidth="900"
-                            HorizontalAlignment="Center"
-                            Margin="24,24,24,24"
-                            Spacing="10">
-                    <TextBlock Text="装好插件，再打开共用记录，两边看到的是同一份进度。"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            HorizontalAlignment="Stretch"
+                            Margin="24,10,24,24">
+
+                    <StackPanel Spacing="2" Margin="0,0,0,4">
+                        <TextBlock Classes="page-title" Text="ClassIsland 联动" />
+                        <TextBlock Classes="page-desc" Text="装好插件，再打开共用记录，两边看到的是同一份进度。" />
+                    </StackPanel>
+
+                    <TextBlock Classes="settings-group" Text="ClassIsland" Margin="2,14,0,6" />
 
                     <ui:SettingsCard IsExpanded="True" Header="ClassIsland 位置"
                                      Description="选 ClassIsland.exe 所在的文件夹，之后会记住。">
@@ -860,7 +953,8 @@
                         <StackPanel Spacing="4">
                             <TextBlock x:Name="CiPathText"
                                        FontSize="12"
-                                       TextWrapping="Wrap" />
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="CiVersionText"
                                        FontSize="12"
                                        TextWrapping="Wrap"
@@ -874,6 +968,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button x:Name="CiInstallButton"
                                         Content="在线安装"
+                                        Theme="{StaticResource AccentButtonStyle}"
+                                        Padding="14,5"
                                         Click="OnCiInstallClick" />
                                 <Button x:Name="CiLocalButton"
                                         Content="从安装包…"
@@ -886,7 +982,8 @@
                         <StackPanel Spacing="4">
                             <TextBlock x:Name="CiPluginText"
                                        FontSize="12"
-                                       TextWrapping="Wrap" />
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="CiResultText"
                                        FontSize="12"
                                        TextWrapping="Wrap"
@@ -907,6 +1004,8 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </ui:SettingsCard>
 
+                    <TextBlock Classes="settings-group" Text="CSH 自带课表" />
+
                     <Expander Header="CSH 自带课表（不用 ClassIsland 时再展开）"
                               HorizontalAlignment="Stretch">
                         <StackPanel Spacing="10" Margin="0,10,0,0">
@@ -916,7 +1015,8 @@
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
                             <ui:SettingsCard Header="课表文件"
-                                             Description="支持 CSES 的 JSON / YAML。">
+                                             Description="支持 CSES 的 JSON / YAML。"
+                                             IsExpanded="True">
                                 <ui:SettingsCard.Footer>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="ImportTimetableButton"
@@ -927,15 +1027,15 @@
                                                 Click="OnClearTimetableClick" />
                                     </StackPanel>
                                 </ui:SettingsCard.Footer>
+                                <TextBlock x:Name="TimetableText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </ui:SettingsCard>
 
-                            <TextBlock x:Name="TimetableText"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-
                             <ui:SettingsCard Header="学期第一周周一"
-                                             Description="用来推算单双周；不填则单双周都按可用处理。">
+                                             Description="用来推算单双周；不填则单双周都按可用处理。"
+                                             IsExpanded="True">
                                 <ui:SettingsCard.Footer>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <TextBox x:Name="SemesterStartBox"
@@ -945,11 +1045,11 @@
                                                 Click="OnApplySemesterClick" />
                                     </StackPanel>
                                 </ui:SettingsCard.Footer>
+                                <TextBlock x:Name="ParityText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </ui:SettingsCard>
-
-                            <TextBlock x:Name="ParityText"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
                             <ui:SettingsCard Header="现在 / 下一节">
                                 <ui:SettingsCard.Footer>
@@ -960,16 +1060,14 @@
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                         <Button x:Name="ResumeCurrentButton"
                                                 Content="续播这一科"
+                                                Theme="{StaticResource AccentButtonStyle}"
+                                                Padding="14,5"
                                                 Click="OnResumeCurrentClick" />
                                     </StackPanel>
                                 </ui:SettingsCard.Footer>
                             </ui:SettingsCard>
 
-                            <TextBlock Text="各科进度"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       Margin="2,10,0,2"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Classes="settings-group" Text="各科进度" Margin="2,6,0,2" />
                             <StackPanel x:Name="CsesSubjectList" Spacing="2" />
                         </StackPanel>
                     </Expander>
@@ -979,35 +1077,42 @@
 
         <!-- ============================= 关于 ============================= -->
         <TabItem Header="关于">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel MaxWidth="900"
-                            HorizontalAlignment="Center"
-                            Margin="24,36,24,24"
-                            Spacing="6">
-                    <TextBlock x:Name="AboutNameText"
-                               Text="课件续页"
-                               FontSize="26"
-                               FontWeight="SemiBold"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock x:Name="AboutVersionText"
-                               FontSize="13"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBlock Text="记录每份课件的讲授进度，下次打开时接着上次停下的那一页放映。"
-                               FontSize="12"
-                               HorizontalAlignment="Center"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               Margin="0,4,0,0"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            HorizontalAlignment="Stretch"
+                            Margin="24,10,24,24"
+                            Spacing="12">
 
-                    <Border Margin="0,20,0,0"
-                            Background="#F7FFFFFF"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="20,14">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="page-title" Text="关于" />
+                        <TextBlock Classes="page-desc" Text="课件续页的版本、数据目录与仓库信息。" />
+                    </StackPanel>
+
+                    <!-- 产品信息卡：名称 + 版本（主题强调色）+ 一句话说明。 -->
+                    <Border Classes="card" Padding="20,18">
+                        <StackPanel Spacing="4" HorizontalAlignment="Center">
+                            <TextBlock x:Name="AboutNameText"
+                                       Text="课件续页"
+                                       FontSize="26"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="AboutVersionText"
+                                       FontSize="13"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="记录每份课件的讲授进度，下次打开时接着上次停下的那一页放映。"
+                                       FontSize="12.5"
+                                       HorizontalAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       Margin="0,4,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 仓库 / 数据目录 / 台账记录 -->
+                    <Border Classes="card" Padding="20,14">
                         <StackPanel Spacing="12">
                             <Grid ColumnDefinitions="96,*">
                                 <TextBlock Text="仓库"
@@ -1018,11 +1123,14 @@
                                         Content="https://github.com/c1201y/ClassSoftwareHub-windows7"
                                         HorizontalAlignment="Left"
                                         Padding="0"
+                                        MinWidth="0"
+                                        MinHeight="0"
                                         Background="Transparent"
                                         BorderThickness="0"
-                                        Foreground="#2563EB"
+                                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                         Cursor="Hand"
-                                        Click="OnRepoClick" />
+                                        Click="OnRepoClick"
+                                        ToolTip.Tip="在浏览器里打开 GitHub 仓库" />
                             </Grid>
                             <Grid ColumnDefinitions="96,*">
                                 <TextBlock Text="数据目录"
@@ -1047,20 +1155,22 @@
                     <Button x:Name="AboutOpenFolderButton"
                             Content="打开数据文件夹"
                             HorizontalAlignment="Center"
-                            Margin="0,18,0,0"
+                            Padding="16,6"
+                            Height="36"
                             Click="OnAboutOpenFolderClick" />
 
-                    <TextBlock Text="ClassSoftwareHub · 课件续页设置与课件库都在这个窗口里"
-                               FontSize="11"
-                               HorizontalAlignment="Center"
-                               Margin="0,10,0,0"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                    <TextBlock Text="课件续播内核移植自 ClassSlideSync（MIT License）· Copyright (c) 2026 kkt446"
-                               FontSize="11"
-                               HorizontalAlignment="Center"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <StackPanel Spacing="3" Margin="0,4,0,0">
+                        <TextBlock Text="ClassSoftwareHub · 课件续页设置与课件库都在这个窗口里"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        <TextBlock Text="课件续播内核移植自 ClassSlideSync（MIT License）· Copyright (c) 2026 kkt446"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </TabItem>

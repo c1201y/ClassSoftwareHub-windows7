@@ -74,6 +74,12 @@ public static class IconPalette
             if (Cache.ContainsKey(url)) return;
         }
 
+        // ⛔ 列表预热只算**本机已缓存**的图标，不再为缺图标的软件逐个发网络请求。
+        //    Win7 日志实测：软件页预热 32 个图标，缺图时每个都要等 2.5 秒超时，
+        //    日志里成片「联网取图标主色失败｜TaskCanceledException」，页面的首次进入被拖慢。
+        //    主色只是详情页装饰，本地没有就等用户真的点进详情页时再按需取（见 DetailPage）。
+        if (!AppIconCache.TryGetLocalPath(url, out _)) return;
+
         _ = PickAsync(url);   // 内部全程有 catch，丢弃任务安全
     }
 

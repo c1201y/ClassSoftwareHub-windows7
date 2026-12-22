@@ -1047,6 +1047,11 @@ public sealed class SettingsStore
             //    ⚠️ 原逻辑是「没有 explorer 就 Add 到末尾」，不是"挪到动作类前面"——别改。
             //    已有该模块的不动，用户删了也尊重（revision 挡重跑）。
             (9, "restart-explorer", "explorer", Placement.Append, null),
+
+            // rev10（课件续页悬浮卡）：2026-12-20 悬浮卡从 Win32 原生窗改成侧边栏旁的 Avalonia 卡，
+            //    侧边栏里给它一个一级入口（Kind=Panel，点一下在边条旁弹出），老用户升级后也直接能看到。
+            //    原来那个「课件库」（id=ppt-resume，打开控制面板）保持不变。
+            (10, "ppt-card", null, Placement.BeforeFirstAction, null),
         };
 
         var changed = false;

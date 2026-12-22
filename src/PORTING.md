@@ -263,7 +263,8 @@ using ClassSoftwareHub.Desktop.Platform;
 | `SetWindowCompositionAttribute`（Acrylic） | Win10 1803 | `GetProcAddress` 动态解析，Win7 上返回 null 直接跳过 | ✅ |
 | `DwmEnableBlurBehindWindow` / `DwmExtendFrameIntoClientArea` | WinVista | 直接可用（Win7 Aero 毛玻璃主路径）；Aero 关闭时退纯色 | ✅ |
 | `DwmSetWindowAttribute`（深色/圆角/Backdrop） | 属性编号随系统 | 调用前 `OsInfo.SupportsXxx` 判 build；Win7 上未知属性只返回 E_INVALIDARG 不崩 | ✅ |
-| `GetDpiForSystem`（user32） | Win8.1 | 调用点 try/catch，失败记缩放 0% | ✅ |
+| `GetDpiForSystem`（user32） | Win10 1607+ | `SystemInfo.DisplaySummary` 先试它，失败回退 `GetDeviceCaps(LOGPIXELSX)`（Win7 唯一可靠的系统 DPI）；不再误记「缩放 0%」 | ✅ |
+| Avalonia Win32 DPI（`GetDpiForMonitor` / `WM_DPICHANGED`） | Win8.1+ | Avalonia 11.2.8 在 Win7 上 `RenderScaling` 恒为 1.0。**`Platform/Win7Dpi.cs`** 用 GDI 读系统 DPI，反射改 `WindowImpl._scaling/_dpi` 并触发 `ScalingChanged`，同时补 `Screen.Scaling`、按新缩放同步 `ClientSize`（`TopLevel.HandleResized`）。**锁定 11.2.8：Avalonia 12 不支持 Win7，升级前必须复核该补丁的反射字段名**（`_scaling` / `_dpi` / `ScalingChanged` / `AllScreens` / `ClientSize` / `Resize`） | ✅ 已修（Win7 上需真机复核 125%/150%） |
 | `D3D11CreateDevice`（d3d11） | Win7 SP1+平台更新 | GpuInfo/DiagConsole 全部 try/catch，失败按「无 GPU」处理并回退软件渲染 | ✅ |
 | `Get/SetMonitorBrightness`（dxva2） | WinVista | BrightnessService 全 try/catch，失败返回 false 不外抛 | ✅ |
 | `EmptyWorkingSet`（psapi） | WinXP | DoTrim 整体 try/catch | ✅ |
@@ -287,3 +288,21 @@ using ClassSoftwareHub.Desktop.Platform;
 | 深色标题栏（DWM 属性） | 未实装，无影响 |
 | 触摸滚动 | 自研实现（TouchPanScroll），Win7/8/10 全系统一致 |
 | GPU 渲染 | 老显卡自动回退软件渲染（Win7 默认强制软件渲染） |
+
+### 9.5 Win7 性能相关约定（2026-12-22 按真机日志优化）
+
+真机日志（i3-4160 / 4 线程 / 3.9GB / Win7 7601）：`UI 线程阻塞 11.9 秒`、全盘索引 `97096 条 / 109.8 秒`、
+每分钟 17 次「原因=切页｜仅 GC」、94 条滚动手势调试日志、29 条图标获取失败。对应处置：
+
+- **文件快搜**：`FileSearchService` 在 Win7 上**不在启动时预热**（`App.axaml.cs` 按 `OsInfo.IsWindows7` 跳过），
+  改为用户打开文件快搜页 / 浮窗时才 `EnsureStarted()`；遍历每 4096 条让出 2ms。Win10+ 维持开机预热。
+- **切页 GC**：`MemoryTrimmer.OnNavigated` 在 Win7 上把门槛从软水位 320MB 抬到硬水位 512MB
+  （托管堆常年只有 50~120MB，切页 GC 基本白做）；切页仍只做 GC、不动工作集。
+- **图标网络**：`AppIconCache` 的 `HttpClient` 改进程级共用（原来每条线路 new 一个），
+  并加**主机级失败退避 2 分钟** + 失败日志按主机 5 分钟节流；`IconPalette.Preload` 只算本机已缓存的图标，
+  不再为缺图预热联网取色（原来每个等 2.5 秒超时）。
+- **日志**：`ScrollGestureFix` 由「每控件一行」改为**一次遍历一行**；`BackdropTheme` 的
+  「缩放变化后重算材质」在透明级别没变时降为调试级（原来每次弹层开关都写一条信息级）。
+- **欢迎页**：系统信息 `BuildQuickInfo` 加 5 分钟缓存（Gather 要读注册表/SMBIOS/磁盘，0.3~1.5 秒）；
+  推荐条滚动动画在 Win7 上 33ms → 50ms（软件渲染下帧数少 1/3，速度不变）。
+- **查看性能**：`docs/性能审计与优化报告-2026-12-09.md` 与 `app.log` 的 `[hang]` / `[memory]` / `[file-search]` 行。

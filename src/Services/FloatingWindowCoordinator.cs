@@ -18,6 +18,8 @@ public static class FloatingWindowCoordinator
         Try(() => SubjectToolsWindow.HideWindow());
         Try(() => PptMenuWindow.HideMenu());
         Try(() => TrayMenuWindow.DismissOpen());
+        // 课件续页悬浮卡（贴着侧边栏的那一栏）也跟着收起 —— 侧边栏隐藏时它没有锚点了。
+        Try(() => PptResumeService.Current.HideCardForSidebar());
     }
 
     private static void Try(Action action)

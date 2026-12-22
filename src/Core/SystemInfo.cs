@@ -583,13 +583,47 @@ public static class SystemInfo
             var monitors = NativeMethods.GetSystemMetrics(80);   // SM_CMONITORS：当前接了几台
             var w = NativeMethods.GetSystemMetrics(0);           // SM_CXSCREEN
             var h = NativeMethods.GetSystemMetrics(1);           // SM_CYSCREEN
-            uint dpi;
-            try { dpi = NativeMethods.GetDpiForSystem(); }       // Win7 没这个导出 → 缩放记 0%
-            catch (EntryPointNotFoundException) { dpi = 0; }
+            var dpi = SystemDpi();
             var scale = dpi > 0 ? (int)(dpi * 100 / 96) : 0;
             return $"{monitors} 台／{w}x{h}／缩放 {scale}%";
         }
         catch { return "—"; }
+    }
+
+    /// <summary>
+    /// 系统 DPI（每英寸逻辑像素；96 = 100%）。
+    ///
+    /// ⚠️ Win7 排障关键：`GetDpiForSystem` 是 Win10 1607+ 的导出，在 Win7 上调用会抛
+    ///    EntryPointNotFoundException —— 旧版 DisplaySummary 只 catch 后记 0%，于是日志里
+    ///    出现「缩放 0%」，把「读不到」伪装成「系统是 0%」，严重误导 DPI 相关的排障。
+    ///    Win7 上唯一可靠的系统 DPI 来源是 GDI 的 GetDeviceCaps(LOGPIXELSX)（Win2000+）：
+    ///    用 GetDC(NULL) 拿桌面 DC 查询，用完 ReleaseDC 归还。
+    /// </summary>
+    private static int SystemDpi()
+    {
+        try
+        {
+            var dpi = NativeMethods.GetDpiForSystem();
+            if (dpi > 0) return (int)dpi;
+        }
+        catch (EntryPointNotFoundException) { /* Win7：按下面的 GDI 兜底 */ }
+        catch (DllNotFoundException) { /* 极老的运行时：同样兜底 */ }
+
+        var hdc = IntPtr.Zero;
+        try
+        {
+            hdc = NativeMethods.GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero) return 0;
+            return NativeMethodsEx.GetDeviceCaps(hdc, NativeMethodsEx.LOGPIXELSX);
+        }
+        catch { return 0; }
+        finally
+        {
+            if (hdc != IntPtr.Zero)
+            {
+                try { NativeMethods.ReleaseDC(IntPtr.Zero, hdc); } catch { }
+            }
+        }
     }
 
     /// <summary>

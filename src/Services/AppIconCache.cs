@@ -215,6 +215,55 @@ public static class AppIconCache
     /// <summary>单条线路的超时上限。取 8 秒：图标是小文件，8 秒干不完基本就是这条线走不通了。</summary>
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(8);
 
+    /// <summary>
+    /// 共用 HttpClient。原来 <see cref="FetchAsync"/> 每次请求都 new 一个 HttpClient（连带
+    /// SocketsHttpHandler），一张图标失败换 6 条线路就是 6 个 handler，几十个图标同时加载时
+    /// Win7 上会压出大量 TIME_WAIT 连接、句柄和后台计时器。改为进程级共用。
+    /// </summary>
+    private static readonly HttpClient Http =
+        new(Core.HttpTls.Handler()) { Timeout = FetchTimeout };
+
+    /// <summary>
+    /// 主机级失败退避（Win7 性能）：Win7 日志里 29 条「图标获取失败」，同一主机
+    /// （api.classsoftwarehub.cn / bing / github 镜像）会在短时间内反复重试，每次都要走完
+    /// 含超时在内的全部线路。失败过的主机在退避期内直接跳过网络，图标照常显示本机旧图 / 首字兜底。
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, long> _hostBlockedUntil = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>失败日志的主机级节流：同一主机的失败只记一条，避免日志被同一个域名刷屏。</summary>
+    private static readonly ConcurrentDictionary<string, long> _hostFailLoggedUntil = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 失败退避时长。取 2 分钟：足够跳过「一次打开列表就重试几十遍」的高峰，又不至于
+    /// 某个图标偶发 404 就把同一主机上的其它图标长期拖进兜底。
+    /// </summary>
+    private const int HostBackoffMs = 2 * 60 * 1000;
+
+    /// <summary>失败日志节流时长。</summary>
+    private const int FailLogThrottleMs = 5 * 60 * 1000;
+
+    private static bool IsHostBlocked(string host) =>
+        _hostBlockedUntil.TryGetValue(host, out var until) && Environment.TickCount64 < until;
+
+    private static void BlockHost(string host)
+    {
+        _hostBlockedUntil[host] = Environment.TickCount64 + HostBackoffMs;
+    }
+
+    private static void ClearHostBlock(string host)
+    {
+        _hostBlockedUntil.TryRemove(host, out _);
+    }
+
+    /// <summary>主机级失败日志是否还需要写（写一条后 5 分钟内不再写同一主机）。</summary>
+    private static bool ShouldLogHostFailure(string host)
+    {
+        var now = Environment.TickCount64;
+        if (_hostFailLoggedUntil.TryGetValue(host, out var until) && now < until) return false;
+        _hostFailLoggedUntil[host] = now + FailLogThrottleMs;
+        return true;
+    }
+
     /// <summary>上次走通的公益镜像（进程内记住即可，下次优先试它，不必每次都从头陪一遍超时）。</summary>
     private static MirrorChannel? _lastGoodMirror;
 
@@ -227,10 +276,15 @@ public static class AppIconCache
         var target = PathOf(url);
         if (File.Exists(target) && !IsStale(target)) return;   // 有且没过期
 
+        var host = Host(url);
+        if (IsHostBlocked(host)) return;   // 该主机刚全线路失败过 → 退避期内不再重试（仍用本机旧图 / 首字兜底）
+
         var bytes = await DownloadSharedAsync(url, ct).ConfigureAwait(false);
         if (bytes is null || bytes.Length == 0)
         {
-            Core.AppLog.Warn("cache", $"图标获取失败｜主机={Host(url)}｜已尝试=全部线路｜处置=使用本机旧图");
+            BlockHost(host);
+            if (ShouldLogHostFailure(host))
+                Core.AppLog.Warn("cache", $"图标获取失败｜主机={host}｜已尝试=全部线路｜处置=使用本机旧图｜后续={HostBackoffMs / 1000} 秒内不再重试该主机");
             return;
         }
 
@@ -238,6 +292,7 @@ public static class AppIconCache
         {
             // 覆盖写 ⇒ 文件 mtime 自动变新 ⇒ 下次 IsStale 判定为"已刷新"，不会重复拉
             await StoreAsync(target, bytes, ct).ConfigureAwait(false);
+            ClearHostBlock(host);   // 这次通了 → 解除退避
             // ⛔ memo 里存的还是按旧文件建的源，须移除以让下次按新文件重建。
             //    此处不在后台线程 new ImageSource —— 必须在 UI 线程建。
             _memo.TryRemove(url, out _);        }
@@ -375,8 +430,7 @@ public static class AppIconCache
     {
         try
         {
-            using var http = new HttpClient(Core.HttpTls.Handler()) { Timeout = FetchTimeout };
-            return await http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
+            return await Http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
         }
         catch
         {

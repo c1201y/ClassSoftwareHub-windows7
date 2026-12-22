@@ -290,13 +290,35 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
 
         /// <summary>
         /// 两块卡片的底色（左课件库 / 右详情）。
-        /// 2026-11-29：原来用 <c>{DynamicResource PanelCardBrush}</c>，在面板这个 ThemeVariantScope 里解析不到，
-        /// 右卡直接透出背景照片，文字压在图上很难看。改成代码按当前主题直接给色，稳定可预期。
+        ///
+        /// 2026-12-20 视觉重写：卡片底/描边改由 XAML 里 <c>Border.card</c> 样式走主题资源
+        /// （<c>CardBackgroundFillColorDefaultBrush</c> / <c>CardStrokeColorDefaultBrush</c>），
+        /// 浅色/深色主题由 Avalonia 自己重算，不再往 DeckCard/DetailCard 写死颜色。
+        /// 这里只做两件事：
+        ///   ① 主题资源取得到 → 把历史上写死的本地值清掉（ClearValue），让样式/主题资源生效；
+        ///   ② 主题资源取不到（宿主没提供 Fluent 主题资源）→ 退回按当前变体的半透明底色，
+        ///      免得卡片变透明、文字直接压在背景图上（原来 2026-11-29 修的就是这个）。
+        /// 挂到视觉树之后（OnAttached）和主题变体切换时都会再调一次。
         /// </summary>
         private void ApplyCardBrushes()
         {
         try
         {
+            bool hasThemeCard = false;
+            try
+            {
+                object? res;
+                hasThemeCard = this.TryFindResource("CardBackgroundFillColorDefaultBrush", out res) && res is IBrush;
+            }
+            catch { }
+
+            if (hasThemeCard)
+            {
+                if (DeckCard is not null) DeckCard.ClearValue(Border.BackgroundProperty);
+                if (DetailCard is not null) DetailCard.ClearValue(Border.BackgroundProperty);
+                return;
+            }
+
             var dark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
             var brush = new SolidColorBrush(dark
                 ? Color.FromArgb(0xF2, 0x1E, 0x1E, 0x1E)
@@ -305,6 +327,32 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             if (DetailCard is not null) DetailCard.Background = brush;
         }
         catch { }
+        }
+
+        /// <summary>
+        /// 右侧详情里的「讲授进度」条：大页码 / 共几页 下方的 ProgressBar + 百分比。
+        /// 2026-12-20 视觉重写新增（XAML 里的 DetailProgress / DetailPercent）。
+        /// 页数未知（total &lt;= 0）或页码无效（page &lt;= 0）时显示破折号、条归零，不显示假进度。
+        /// </summary>
+        void UpdateDetailProgress(int page, int total)
+        {
+            try
+            {
+                bool known = total > 0 && page > 0;
+                int shown = known ? Math.Min(page, total) : 0;
+                if (DetailProgress is not null)
+                {
+                    DetailProgress.Maximum = total > 0 ? total : 100;
+                    DetailProgress.Value = shown;
+                }
+                if (DetailPercent is not null)
+                {
+                    DetailPercent.Text = known
+                        ? ((int)Math.Round(page * 100.0 / total)).ToString(CultureInfo.InvariantCulture) + "%"
+                        : "—";
+                }
+            }
+            catch { }
         }
 
 
@@ -323,6 +371,17 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             {
                 // 资源字典不可写时就算了，退化成「卡片跟随宿主主题」的老行为。
             }
+            // 主题变体换了，卡片底要按新变体重算一次（正常走主题资源；宿主没主题资源时才走兜底色）。
+            try { ApplyCardBrushes(); } catch { }
+        }
+
+        /// <summary>
+        /// 主题变体切换（跟随宿主深浅色 / 面板独立底色切换）时，重新对一次两块卡片的底色。
+        /// 2026-12-20：卡片底改走主题资源后，这里不再写死颜色，只负责兜底与刷新。
+        /// </summary>
+        void OnActualThemeVariantChanged(object? sender, EventArgs e)
+        {
+            try { ApplyCardBrushes(); } catch { }
         }
 
         void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
@@ -355,11 +414,14 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             {
                 closed = false;
                 ApplyPanelBackground();
+                // 挂上视觉树后才查得到应用级主题资源：卡片底在这里再对一次（见 ApplyCardBrushes）。
+                ApplyCardBrushes();
                 if (!hooked)
                 {
                     settings.PropertyChanged += OnSettingsChanged;
                     SearchBox.TextChanged += OnSearchChanged;
                     Tabs.SelectionChanged += OnTabSelectionChanged;
+                    ActualThemeVariantChanged += OnActualThemeVariantChanged;
                     hooked = true;
                 }
                 // 进页面时读一次台账（构造时不读，老师还在拖卡片时别做多余的事）。
@@ -438,9 +500,11 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             int page = history.Count > 0 ? history[0].Slide : 0;
 
             selectedPage = page;
+            int total = PanelData.TotalSlides(ledger, item);
             DetailPage.Text = PanelData.PageText(selectedPage);
-            DetailTotal.Text = PanelData.TotalText(PanelData.TotalSlides(ledger, item));
+            DetailTotal.Text = PanelData.TotalText(total);
             DetailLast.Text = PanelData.LastText(selectedPage);
+            UpdateDetailProgress(selectedPage, total);
             JumpButton.IsEnabled = true;   // 选中即允许点，页码缺失由 RequestJump 给提示，不靠置灰装死
 
             var old = HistoryList.ItemsSource as List<PanelHistoryRow>;
@@ -477,6 +541,7 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
                     settings.PropertyChanged -= OnSettingsChanged;
                     SearchBox.TextChanged -= OnSearchChanged;
                     Tabs.SelectionChanged -= OnTabSelectionChanged;
+                    ActualThemeVariantChanged -= OnActualThemeVariantChanged;
                     hooked = false;
                 }
             }
@@ -611,9 +676,11 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
             DetailMeta.Text = string.IsNullOrEmpty(item.FolderHint)
                 ? row.Subject
                 : row.Subject + " · " + item.FolderHint;
+            int total = PanelData.TotalSlides(ledger, item);
             DetailPage.Text = PanelData.PageText(selectedPage);
-            DetailTotal.Text = PanelData.TotalText(PanelData.TotalSlides(ledger, item));
+            DetailTotal.Text = PanelData.TotalText(total);
             DetailLast.Text = PanelData.LastText(selectedPage);
+            UpdateDetailProgress(selectedPage, total);
             HistoryList.ItemsSource = history;
             HistoryEmpty.IsVisible = history.Count == 0;
             // 两个按钮一律可点：能不能跳、文件夹在不在，由点击后的提示说清楚。
@@ -1134,6 +1201,9 @@ namespace ClassSoftwareHub.Desktop.SlideSync.Ui
         int page = row.Slide;
         DetailPage.Text = PanelData.PageText(page);
         DetailLast.Text = PanelData.LastText(page);
+        // 进度条跟着这一行的页码走；总页数取当前选中课件的（没选中就不动）。
+        if (selectedRow != null)
+            UpdateDetailProgress(page, PanelData.TotalSlides(ledger, selectedRow.Item));
         JumpButton.IsEnabled = true;   // 页码无效时由 RequestJump 给提示，不靠置灰装死
         RequestJump(row.FilePath, row.FilePath, page);
     }

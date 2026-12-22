@@ -480,6 +480,13 @@ public sealed class FileSearchService
                     {
                         _count = list.Count;
                         Notify(force: false);
+
+                        // ⛔ 2026-12-22（Win7 性能）：Win7 机器多是双核/四线程老机 + 机械盘，
+                        //    后台全盘遍历虽然在线程池上，但争的是同一块磁盘和同一批 CPU 时间片。
+                        //    每收 4096 条让出 2ms（约只有 20ms/秒），把索引从「占满一个核」
+                        //    降到不抢 UI 的程度；索引进度栏会自己显示已收录多少。
+                        if (Platform.OsInfo.IsWindows7 && !token.IsCancellationRequested)
+                            System.Threading.Thread.Sleep(2);
                     }
 
                     if (list.Count >= MaxEntries) break;

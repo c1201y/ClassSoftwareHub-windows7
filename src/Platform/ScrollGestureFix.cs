@@ -45,6 +45,14 @@ internal static class ScrollGestureFix
     /// <summary>反射字段取不到的告警只记一次（每个控件都会走到 Fix，避免刷屏）。</summary>
     private static bool _reflectionWarned;
 
+    /// <summary>
+    /// 本次 Strip 摘掉的识别器总数。原来每摘一个控件就打一条「调试」日志 ——
+    /// 日志是同步落盘并逐行 Flush 的，Win7 机械盘 + 杀软实时扫描时一行要 10~50ms，
+    /// 一页几十个 ScrollContentPresenter 乘以三次遍历，光写日志就能把 UI 线程拖住几百毫秒。
+    /// 现在改成整次遍历结束后合并成一行。
+    /// </summary>
+    private static int _removedInPass;
+
     /// <summary>在某个根上安装（幂等）。调用方：PageBase 构造、MainWindow 构造。</summary>
     public static void Install(InputElement root)
     {
@@ -76,6 +84,7 @@ internal static class ScrollGestureFix
         try
         {
             _stripping = true;
+            _removedInPass = 0;
             Walk(root);
         }
         catch
@@ -85,6 +94,14 @@ internal static class ScrollGestureFix
         finally
         {
             _stripping = false;
+
+            // 合并成一行（原来是每控件一行）：降低落盘次数，也便于从日志里数出一次扫描摘了多少。
+            if (_removedInPass > 0)
+            {
+                Core.AppLog.Debug("ui",
+                    $"滚动手势兼容修复｜控件=整页｜已移除识别器={_removedInPass}｜针对=0xC00000FD 栈溢出");
+                _removedInPass = 0;
+            }
         }
     }
 
@@ -154,10 +171,7 @@ internal static class ScrollGestureFix
                 }
             }
 
-            if (removed > 0)
-                Core.AppLog.Debug("ui",
-                    $"滚动手势兼容修复｜控件={element.GetType().Name}｜已移除识别器={removed}"
-                    + "｜针对=0xC00000FD 栈溢出");
+            if (removed > 0) _removedInPass += removed;
 
             // 摘掉识别器会连触屏滑动一起废掉 —— 用我们自己的安全实现补回来
             // （只动 Offset、带有限性夹取，不走那条会递归的绑定路径）。

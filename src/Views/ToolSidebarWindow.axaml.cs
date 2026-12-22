@@ -605,6 +605,21 @@ public sealed partial class ToolSidebarWindow : Window
     }
 
     /// <summary>
+    /// 把当前可见的侧边栏展开 —— 给课件续页悬浮卡当锚点用（卡片要贴着**展开后的**边条面板，
+    /// 而不是贴着收起的小抓手）。已经展开的实例 Expand() 是幂等的；侧边栏整条藏起来了就什么都不做
+    /// （此时卡片会退回贴屏幕边，见 SidebarResumePanel.AnchorFor）。
+    /// 展开期间由 VolumeFlyoutGroup.HoldSidebar() 持续压住自动收起，直到卡片隐藏。
+    /// </summary>
+    public static void ExpandForCard()
+    {
+        foreach (var w in _pool.Values)
+        {
+            try { if (w._visible) w.Expand(); }
+            catch (Exception ex) { Core.AppLog.Catch("sidebar", "为课件续页卡展开侧边栏", ex, Core.LogLevel.Debug); }
+        }
+    }
+
+    /// <summary>
     /// 退出应用时把实例池里的窗口**真正关掉**（平时只是显隐，从不销毁）。
     /// 为什么必须有：desktop.Shutdown() 会漏窗口 ——
     ///    托盘「退出」后侧边栏常常是唯一活下来的那个窗口，把消息循环撑住、进程退不掉。
@@ -3462,10 +3477,27 @@ public sealed partial class ToolSidebarWindow : Window
                 return;
             }
 
-            // 贴边展开的常驻面板（音量 / 屏幕亮度）：挨着边条长一栏，不跳窗口、不开新窗
+            // 贴边展开的常驻面板（音量 / 屏幕亮度 / 课件续页卡）：挨着边条长一栏，不跳窗口、不开新窗
             if (m.Kind == SidebarModuleKinds.Panel)
             {
                 if (m.Id == "brightness") ToggleBrightness();
+                else if (m.Id == "ppt-card")
+                {
+                    // 课件续页悬浮卡：跟音量同一套「边条不收、面板贴着边条长出来」。
+                    // 必须先压住自动收起：面板一显形就抢焦点的话，边条会以为自己"失焦"当场缩回去。
+                    SuppressAutoCollapse = true;
+                    SetFlyoutAnchor(this);
+                    Log("模块点击｜模块=课件续页｜动作=开合悬浮卡｜锚点=" + _edge);
+                    try
+                    {
+                        PptResumeService.Current.ToggleCardFromSidebar();
+                        Log($"模块结果｜模块=课件续页｜卡片可见={PptResumeService.Current.CardVisible}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Core.AppLog.Catch("sidebar", "开合课件续页悬浮卡", ex, Core.LogLevel.Debug);
+                    }
+                }
                 else ToggleVolume();
                 return;
             }

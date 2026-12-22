@@ -4,12 +4,14 @@ using ClassSoftwareHub.Desktop.SlideSync;
 namespace ClassSoftwareHub.Desktop.SlideSync.Ui
 {
     /// <summary>
-    /// 浮层卡片的「接收端」接口：SlideSyncService 只通过它跟卡片说话。
+    /// 浮层卡片的「接收端」接口：PptResumeService 只通过它跟卡片说话。
     ///
-    /// 为什么要抽这一层：同一份 dll 要同时跑在 Windows 和 Linux 上。Windows 的卡片是
-    /// <see cref="NativeOverlayCard"/>（自建 Win32 分层窗口 + GDI 绘制，2200+ 行），
-    /// Linux 的卡片是 <see cref="LinuxCardWindow"/>（Avalonia Window，同一套版式）。
-    /// 服务不该知道这些差别 —— 它只做「配置、推状态、显示/收起、跳页/面板事件」。
+    /// <para>
+    /// 2026-12-20：Windows 这边的实现从 <see cref="NativeOverlayCard"/>（Win32 分层窗口 + GDI 自绘）
+    /// 换成了 <c>Services/SidebarCardSink</c> —— 卡片本体是贴着 CSH 自带侧边栏长出来的 Avalonia 面板
+    /// (<see cref="SidebarResumePanel"/>)，本接口的语义不变（配置、推状态、显示/收起、跳页/面板事件）。
+    /// <see cref="NativeOverlayCard"/> 文件仍保留（历史实现，不再被服务实例化）。
+    /// </para>
     ///
     /// 约定：
     ///   * 所有方法都可以从任意线程调用；实现自己负责切到自己的 UI 线程（Win32 卡片有自己的

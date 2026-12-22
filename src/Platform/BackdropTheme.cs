@@ -142,9 +142,15 @@ public static class BackdropTheme
                     };
                 }
 
-                AppLog.Info("backdrop",
-                    $"缩放变化后重算材质｜透明级别={before} → {win.ActualTransparencyLevel}"
-                    + $"｜逐像素圆角={state.AlphaCorners && SupportsAlphaCorners}");
+                // ⛔ 2026-12-22（Win7 日志）：弹层开关会触发 Activated/Deactivated → 这里每次都会跑一遍，
+                //    原来**每次都写一条「信息」日志**——Win7 日志里 26 条全是"透明级别=None → None"的
+                //    重复行，每次还要同步落盘 + Flush。只有透明级别真的变了才是值得记的信息；
+                //    没变就降到「调试」级，免得刷屏把真正有用的行冲掉。
+                var levelChanged = before != win.ActualTransparencyLevel;
+                var message = $"缩放变化后重算材质｜透明级别={before} → {win.ActualTransparencyLevel}"
+                              + $"｜逐像素圆角={state.AlphaCorners && SupportsAlphaCorners}";
+                if (levelChanged) AppLog.Info("backdrop", message);
+                else AppLog.Debug("backdrop", message);
             }
             catch (Exception ex)
             {

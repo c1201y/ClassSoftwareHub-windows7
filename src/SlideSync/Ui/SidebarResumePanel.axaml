@@ -1,0 +1,270 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
+        x:Class="ClassSoftwareHub.Desktop.SlideSync.Ui.SidebarResumePanel"
+        Title="课件续页"
+        SystemDecorations="None" ShowInTaskbar="False" CanResize="False" Topmost="True"
+        ShowActivated="False" WindowStartupLocation="Manual"
+        Background="Transparent" TransparencyLevelHint="None">
+
+    <!--
+      「课件续页」侧边栏悬浮卡：贴着 CSH 自带侧边栏长出来的一栏（和 VolumeWindow 同一个位置关系，
+      但**不用** FlyoutChrome —— 那张卡要「可点击但不抢焦点」，FlyoutChrome 的 PointerEntered→Activate
+      会把全屏放映的键盘焦点抢走）。窗口壳/定位/显隐全部在代码后置里自己搭：
+        · SystemDecorations=None + ShowInTaskbar=False + Topmost + ShowActivated=False
+        · Show 之后补 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW + WM_MOUSEACTIVATE→MA_NOACTIVATE
+        · 不透明成品底色（深 #202020 / 浅 #FCFCFC，与 FlyoutChrome.ApplyMaterial 一致）+ 圆角 8
+      内容全部是 Avalonia 控件；列表行（历史 / 课件库 / 哪一份？）在代码后置里构建。
+    -->
+    <Window.Styles>
+        <!-- 列表行：整行可点、透明底、hover 用系统淡底 -->
+        <Style Selector="Button.row">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- 右上角图标按钮（齿轮 / 收起） -->
+        <Style Selector="Button.icon">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- 底部弱化文字入口 / 返回 / 翻页 -->
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- 科目筛选 chip -->
+        <Style Selector="Button.chip">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="FontSize" Value="11.5" />
+        </Style>
+        <Style Selector="Button.chip.on">
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <Grid x:Name="Root" Background="Transparent">
+        <Border x:Name="Panel" CornerRadius="8" BorderThickness="1" ClipToBounds="True"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+
+            <StackPanel x:Name="ContentHost" Margin="14,12,14,12" Spacing="8">
+
+                <!-- ===================== 紧凑窄条（自动收起态） ===================== -->
+                <!-- 只显示大页码（如 6/24）和一条进度条；点任意处展开，不触发跳页。 -->
+                <Border x:Name="CompactHost" IsVisible="False" Background="Transparent" Padding="0,2">
+                    <StackPanel Spacing="7">
+                        <TextBlock x:Name="CompactPageText" Text="—"
+                                   FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ProgressBar x:Name="CompactBar" Height="5" Minimum="0" Maximum="100" Value="0"
+                                     Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ===================== 完整内容 ===================== -->
+                <StackPanel x:Name="FullHost" Spacing="8">
+
+                    <!-- 顶行：文件名（左） + 齿轮 / 收起（右） -->
+                    <Grid x:Name="HeaderRow" ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="TitleText" Text="课件续页" VerticalAlignment="Center"
+                                   FontSize="12.5" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="GearButton" Classes="icon" Click="Gear_Click"
+                                    ToolTip.Tip="打开控制面板">
+                                <fa:FontIcon Glyph="&#xE713;" FontSize="13" />
+                            </Button>
+                            <Button x:Name="CloseButton" Classes="icon" Click="Close_Click"
+                                    ToolTip.Tip="收起卡片">
+                                <fa:FontIcon Glyph="&#xE711;" FontSize="12" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ===================== 正常卡片态 ===================== -->
+                    <StackPanel x:Name="CardView" Spacing="8">
+                        <!-- 行一：大页码 + 右侧「共 N 页 / 还剩…」 -->
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock x:Name="PageText" Grid.Column="0" Text="—"
+                                       FontSize="38" FontWeight="Bold" LineHeight="44"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2"
+                                        Margin="10,0,0,0">
+                                <TextBlock x:Name="TotalText" Text="页数未知" FontSize="12"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="RemainText" Text="" FontSize="12.5"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 科目 / 课节（Pill） -->
+                        <StackPanel x:Name="ContextRow" Orientation="Horizontal" Spacing="6"
+                                    IsVisible="False">
+                            <Border x:Name="SubjectPill" CornerRadius="9" Padding="8,2"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="SubjectText" Text="" FontSize="11.5"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            </Border>
+                            <TextBlock x:Name="ContextText" Text="" FontSize="11.5"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <!-- 主按钮：从第 N 页接着讲 / 从头开始 / 切换到课件窗口 -->
+                        <Button x:Name="JumpButton" Theme="{StaticResource AccentButtonStyle}"
+                                Content="从第 1 页接着讲"
+                                Height="34" Padding="12,0" FontSize="13" FontWeight="SemiBold"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Click="Primary_Click" />
+
+                        <!-- 进度条 -->
+                        <ProgressBar x:Name="Progress" Height="4" Minimum="0" Maximum="100" Value="0"
+                                     Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+
+                        <!-- 状态 / 提示 / 对齐说明 / 权限说明 -->
+                        <StackPanel Spacing="3">
+                            <TextBlock x:Name="StatusText" IsVisible="False" FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="NoticeText" IsVisible="False" FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                            <TextBlock x:Name="HintText" IsVisible="False" FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <!-- 行四：历史入口 + 课件库入口 -->
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                            <Button x:Name="HistoryButton" Grid.Column="0" Classes="link"
+                                    HorizontalAlignment="Left" Content="历史记录 ›"
+                                    Click="History_Click" />
+                            <Button x:Name="FilesButton" Grid.Column="1" Classes="link"
+                                    HorizontalAlignment="Right" Content="课件库 ›"
+                                    Click="Files_Click" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- ===================== 课前预备态 ===================== -->
+                    <StackPanel x:Name="ReadyView" Spacing="8" IsVisible="False">
+                        <TextBlock x:Name="ReadyPageText" Text="上次停在第 1 页"
+                                   FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock x:Name="ReadyRemainText" Text="" FontSize="12.5" IsVisible="False"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="ReadyButton" Theme="{StaticResource AccentButtonStyle}"
+                                Content="打开并接着讲"
+                                Height="36" Padding="12,0" FontSize="13.5" FontWeight="SemiBold"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Click="Ready_Click" />
+                        <TextBlock x:Name="ReadyStatusText" Text="" IsVisible="False" FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    </StackPanel>
+
+                    <!-- ===================== 历史面板 ===================== -->
+                    <StackPanel x:Name="HistoryView" Spacing="4" IsVisible="False">
+                        <TextBlock x:Name="HistoryHead" Text="本课件历史" FontSize="12.5" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                Margin="0,2,0,2" />
+                        <StackPanel x:Name="HistoryList" Spacing="0" />
+                        <TextBlock x:Name="HistoryEmpty" Text="还没有记录" IsVisible="False"
+                                   FontSize="11.5" Margin="8,4,8,4"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="HistoryBack" Classes="link" Content="‹ 返回"
+                                HorizontalAlignment="Left" Margin="0,2,0,0"
+                                Click="HistoryBack_Click" />
+                    </StackPanel>
+
+                    <!-- ===================== 课件库（文件）面板 ===================== -->
+                    <StackPanel x:Name="FileView" Spacing="4" IsVisible="False">
+                        <TextBlock x:Name="FileHead" Text="课件库" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                Margin="0,2,0,2" />
+                        <WrapPanel x:Name="FilterBar" Orientation="Horizontal" IsVisible="False"
+                                   Margin="0,0,0,2" />
+                        <StackPanel x:Name="FileList" Spacing="0" />
+                        <TextBlock x:Name="FileEmpty" Text="还没有记录" IsVisible="False"
+                                   FontSize="11.5" Margin="8,4,8,4"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Grid x:Name="PagerRow" ColumnDefinitions="Auto,*,Auto" IsVisible="False"
+                              Margin="0,2,0,2">
+                            <Button x:Name="PagePrevButton" Grid.Column="0" Classes="link"
+                                    Content="‹ 上一页" Click="PagePrev_Click" />
+                            <TextBlock x:Name="PageLabel" Grid.Column="1" Text="1/1" FontSize="11.5"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Button x:Name="PageNextButton" Grid.Column="2" Classes="link"
+                                    Content="下一页 ›" Click="PageNext_Click" />
+                        </Grid>
+                        <Button x:Name="FileBack" Classes="link" Content="‹ 返回"
+                                HorizontalAlignment="Center" Margin="0,2,0,0"
+                                Click="FileBack_Click" />
+                    </StackPanel>
+
+                    <!-- ===================== 「哪一份？」候选面板 ===================== -->
+                    <StackPanel x:Name="SameNameView" Spacing="4" IsVisible="False">
+                        <TextBlock x:Name="SameNameHead" Text="哪一份？" FontSize="12.5" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                Margin="0,2,0,2" />
+                        <StackPanel x:Name="SameNameList" Spacing="0" />
+                        <Button x:Name="SameNameBack" Classes="link" Content="‹ 返回"
+                                HorizontalAlignment="Left" Margin="0,2,0,0"
+                                Click="SameNameBack_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

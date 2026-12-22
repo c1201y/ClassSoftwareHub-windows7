@@ -552,7 +552,12 @@ public sealed partial class WelcomePage : PageBase
         }
 
         var last = DateTime.UtcNow;
-        _recommendTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        // ⛔ 2026-12-22（Win7 性能）：这条装饰动画每推进一次位移，软件渲染下都要把整窗重绘一帧
+        //    （真机实测可见态约占一个核）。Win7 默认走软件渲染且机器是 4 线程老 CPU，
+        //    把间隔从 33ms 放宽到 50ms（20fps —— 这条滚动每秒只走 24 像素，20fps 看不出差别），
+        //    帧数少 1/3，重绘成本直接降下来。位移仍按实测时间累计，速度不变。
+        var frameMs = Platform.OsInfo.IsWindows7 ? 50 : 33;
+        _recommendTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(frameMs) };
         _recommendTimer.Tick += (_, _) =>
         {
             var now = DateTime.UtcNow;
@@ -989,8 +994,26 @@ public sealed partial class WelcomePage : PageBase
     /// 页面本来就在首帧之后才被看到，用户感知到的只是"这两栏晚一点点出现"，
     /// 而窗口本身提前了将近一秒。
     /// </para>
+    /// <summary>上次采集到的系统信息。本页是 Frame 缓存的长驻实例，Loaded 每次回首页都会触发。</summary>
+    private SystemInfo.QuickInfo? _quickInfo;
+    private DateTime _quickInfoAt = DateTime.MinValue;
+
+    /// <summary>系统信息缓存时长。硬件/系统信息在这次运行里几乎不会变，没必要每次回首页重采。</summary>
+    private static readonly TimeSpan QuickInfoTtl = TimeSpan.FromMinutes(5);
+
     private void BuildQuickInfo()
     {
+        // ⛔ 2026-12-22（Win7 性能）：本页被 Frame 缓存，每次回到首页 Loaded 都会重跑 Populate →
+        //    BuildQuickInfo。Gather() 要访问注册表读 EDID、拷 SMBIOS、探测 DirectX 组件、
+        //    读磁盘容量（唤醒机械盘），真机上是 0.3~1.5 秒的磁盘/CPU 开销 —— 在 4 线程老车上
+        //    每次回首页都白抢一轮资源。这里加 5 分钟缓存：命中就用上一次的结果直接填。
+        //    首帧的「两栏留空 → 后台填」行为不变（首次仍然全部丢线程池）。
+        if (_quickInfo is { } cached && (DateTime.UtcNow - _quickInfoAt) < QuickInfoTtl)
+        {
+            FillQuickInfo(cached);
+            return;
+        }
+
         try
         {
             HardwareList.Children.Clear();
@@ -1005,20 +1028,26 @@ public sealed partial class WelcomePage : PageBase
             catch (Exception ex) { AppLog.Catch("ui", "采集系统信息", ex, LogLevel.Debug); }
             if (q is null) return;
 
+            _quickInfo = q;
+            _quickInfoAt = DateTime.UtcNow;
+
             // 回到 UI 线程再动控件。用 Post 而不是 await：这个方法是同步签名，
             // 而且页面可能已经离开可视树 —— 填充时再判一次句柄有效性。
-            Dispatcher.UIThread.Post(() =>
-            {
-                try
-                {
-                    if (!IsLoaded) return;
-                    FillRows(HardwareList, q.Hardware);
-                    FillRows(SystemList, q.System);
-                }
-                catch (Exception ex) { AppLog.Catch("ui", "填充系统信息", ex, LogLevel.Debug); }
-            });
+            FillQuickInfo(q);
         });
     }
+
+    /// <summary>把采集结果铺到两栏（必须在 UI 线程调）。</summary>
+    private void FillQuickInfo(SystemInfo.QuickInfo q) => Dispatcher.UIThread.Post(() =>
+    {
+        try
+        {
+            if (!IsLoaded) return;
+            FillRows(HardwareList, q.Hardware);
+            FillRows(SystemList, q.System);
+        }
+        catch (Exception ex) { AppLog.Catch("ui", "填充系统信息", ex, LogLevel.Debug); }
+    });
 
     private void FillRows(StackPanel panel, IReadOnlyList<SystemInfo.InfoLine> lines)
     {

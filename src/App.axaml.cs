@@ -879,6 +879,11 @@ public partial class App : Application
         Core.AppLog.Info("net", "出网 TLS｜" + Core.HttpTls.Describe()
             + "｜系统分支=" + (Platform.OsInfo.IsWindows7 ? "Win7" : "Win10+"));
 
+        // Win7 系统 DPI 缩放补齐：Avalonia 11.2.8 在 Win7 上不会读系统 DPI，
+        // RenderScaling 永远 1.0，导致界面字号/尺寸与系统不一致（文字看着发虚）。
+        // 必须在第一扇窗口创建之前挂好，这里正好是位置。
+        Platform.Win7Dpi.Install();
+
         // 弹出层（下拉菜单等）在深色模式下会露白边 —— 在无 DWM 合成的机器上，
         // 弹窗窗口没有逐像素透明度，圆角之外那圈露出的是窗口自己的白底。
         // 修复必须在任何弹窗出现之前挂好（设置页那个主题下拉框首帧就要用到）。
@@ -1165,9 +1170,19 @@ public partial class App : Application
 
         // 文件快搜的索引（insider1.4）：晚 5 秒再碰磁盘，避免与首帧、内容包抢 I/O。
         // 已有缓存时这 5 秒后几乎是空跑；缓存过期才真的全盘遍历（旧索引在重建完成前仍可用）。
+        //
+        // ⛔ 2026-12-22（Win7 性能）：**Win7 不在启动时建索引**。真机日志（i3-4160 / 4 线程 /
+        //    机械盘）实测一次全盘遍历 97096 条、耗时 109.8 秒，期间 CPU 负载 98%，
+        //    和首屏、内容同步、图标下载抢 CPU 与磁盘，UI 线程阻塞 2~12 秒就发生在这段时间里。
+        //    文件快搜是偶尔才用的工具，没人要求开机就索引到就绪：Win7 改成**用户打开页面/浮窗时
+        //    才启动**（FileSearchPage / FileSearchView / 侧边栏模块都会调 EnsureStarted）。
+        //    Win10+ 维持原来的开机预热。
         try
         {
-            Services.FileSearchService.Current.EnsureStarted(delayMs: 5000);
+            if (Platform.OsInfo.IsWindows7)
+                Core.AppLog.Info("file-search", "索引预热跳过｜原因=Win7 全盘遍历代价高（实测百秒级），改为打开文件快搜时再建");
+            else
+                Services.FileSearchService.Current.EnsureStarted(delayMs: 5000);
         }
         catch (Exception ex)
         {
